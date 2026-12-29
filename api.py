@@ -1,0 +1,164 @@
+
+from database import delete_trade
+from database import get_trade_by_id, update_trade
+from contextlib import asynccontextmanager
+
+from fastapi import FastAPI, HTTPException
+from database import initialize_database, get_trades, save_trade
+from trade import Trade
+from pydantic import BaseModel, Field, field_validator, model_validator
+from typing import Literal
+
+class TradeCreate(BaseModel):
+    symbol: str
+    direction: Literal["buy", "sell"]
+    entry: float = Field(gt=0, allow_inf_nan=False)
+    stop_loss: float = Field(gt=0, allow_inf_nan=False)
+    take_profit: float = Field(gt=0, allow_inf_nan=False)
+    quantity: float = Field(gt=0, allow_inf_nan=False)
+    exit_price: float = Field(gt=0, allow_inf_nan=False)
+
+    @field_validator("symbol")
+    @classmethod
+    def validate_symbol(cls, value: str) -> str:
+        value = value.strip().upper()
+
+        if not value:
+            raise ValueError("Symbol cannot be empty.")
+
+        return value
+
+    @model_validator(mode="after")
+    def validate_trade_levels(self):
+        if self.direction == "buy":
+            if not self.stop_loss < self.entry < self.take_profit:
+                raise ValueError("Invalid buy trade levels.")
+
+        if self.direction == "sell":
+            if not self.take_profit < self.entry < self.stop_loss:
+                raise ValueError("Invalid sell trade levels.")
+
+        return self
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    initialize_database()
+    yield
+
+
+app = FastAPI(
+    title="Trading Journal API",
+    description="REST API for trading journal and performance analytics.",
+    version="2.0.0-dev",
+    lifespan=lifespan
+)
+
+
+@app.get("/")
+def root() -> dict:
+    return {
+        "message": "Welcome to the Trading Journal API",
+        "version": "2.0.0-dev"
+    }
+
+
+@app.get("/health")
+def health_check() -> dict:
+    return {
+        "status": "healthy"
+    }
+
+
+@app.get("/trades")
+def list_trades() -> list[dict]:
+    trades = get_trades()
+    return [dict(trade) for trade in trades]
+
+@app.post("/trades", status_code=201)
+def create_trade(data: TradeCreate) -> dict:
+    trade = Trade(
+        symbol=data.symbol,
+        direction=data.direction,
+        entry=data.entry,
+        stop_loss=data.stop_loss,
+        take_profit=data.take_profit,
+        quantity=data.quantity
+    )
+
+    save_trade(trade, data.exit_price)
+
+    return {
+        "message": "Trade created successfully.",
+        "symbol": trade.symbol,
+        "direction": trade.direction,
+        "profit_loss": trade.profit_loss(data.exit_price),
+        "risk_reward": trade.risk_reward()
+    }
+@app.get("/trades/{trade_id}")
+def retrieve_trade(trade_id: int):
+    trade = get_trade_by_id(trade_id)
+
+    if trade is None:
+        raise HTTPException(
+            status_code=404,
+            detail="Trade not found."
+        )
+
+    return dict(trade)
+
+
+@app.put("/trades/{trade_id}")
+def edit_trade(trade_id: int, data: TradeCreate) -> dict:
+    trade = Trade(
+        symbol=data.symbol,
+        direction=data.direction,
+        entry=data.entry,
+        stop_loss=data.stop_loss,
+        take_profit=data.take_profit,
+        quantity=data.quantity
+    )
+
+    updated = update_trade(
+        trade_id,
+        trade.symbol,
+        trade.direction,
+        trade.entry,
+        trade.stop_loss,
+        trade.take_profit,
+        trade.quantity,
+        data.exit_price,
+        trade.profit_loss(data.exit_price),
+        trade.risk_reward()
+    )
+
+    if not updated:
+        raise HTTPException(
+            status_code=404,
+            detail="Trade not found."
+        )
+
+    return {
+        "message": "Trade updated successfully.",
+        "trade_id": trade_id,
+        "symbol": trade.symbol,
+        "direction": trade.direction,
+        "profit_loss": trade.profit_loss(data.exit_price),
+        "risk_reward": trade.risk_reward()
+    }
+
+
+@app.delete("/trades/{trade_id}")
+def remove_trade(trade_id: int) -> dict:
+    deleted = delete_trade(trade_id)
+
+    if not deleted:
+        raise HTTPException(
+            status_code=404,
+            detail="Trade not found."
+        )
+
+    return {
+        "message": "Trade deleted successfully.",
+        "trade_id": trade_id
+    }

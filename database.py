@@ -129,7 +129,7 @@ def update_trade(
 
         conn.commit()
 
-        return cursor.rowcount > 0   
+        return cursor.rowcount > 0
 def search_trades(symbol):
     with closing(connect()) as conn:
         conn.row_factory = sqlite3.Row
@@ -144,4 +144,13 @@ def search_trades(symbol):
             (symbol.strip(),)
         )
 
-        return cursor.fetchall()     
+        return cursor.fetchall()
+
+def get_trade_by_id(trade_id):
+    with closing(connect()) as connection:
+        connection.row_factory = sqlite3.Row
+
+        return connection.execute(
+            "SELECT * FROM trades WHERE id = ?",
+            (trade_id,)
+        ).fetchone()

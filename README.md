@@ -187,18 +187,137 @@ CSV exports, and selected edge cases.
 - Position sizing calculator
 - Trading psychology journal
 - Trade screenshot attachments
-- REST API integration
 - Broker and exchange integration
 - Automated deployment (CD)
 - Web-based trading dashboard
+
+
+
+## REST API
+
+
+
+The Trading Journal provides a REST API built with FastAPI,
+allowing external applications to interact with the trading
+database through HTTP requests.
+
+
+
+### Installation
+
+Install the required dependencies:
+
+```bash
+python -m pip install -r requirements.txt
+```
+
+### Starting the API Server
+
+```bash
+python -m uvicorn api:app --reload
+```
+
+The API runs locally at:
+
+http://127.0.0.1:8000
+
+### Interactive API Documentation
+
+FastAPI automatically generates interactive API documentation.
+
+- Swagger UI: http://127.0.0.1:8000/docs
+- ReDoc: http://127.0.0.1:8000/redoc
+
+### API Endpoints
+
+| Method | Endpoint | Description |
+|--------|----------|-------------|
+| GET | /trades | Retrieve all trades |
+| GET | /trades/{trade_id} | Retrieve a specific trade |
+| POST | /trades | Create a new trade |
+| PUT | /trades/{trade_id} | Update an existing trade |
+| DELETE | /trades/{trade_id} | Delete a trade |
+
+### Example Trade Request
+
+Send a POST request to `/trades` with the following JSON body:
+
+```json
+{
+    "symbol": "ETHUSDT",
+    "direction": "buy",
+    "entry": 2600,
+    "stop_loss": 2590,
+    "take_profit": 2640,
+    "quantity": 2,
+    "exit_price": 2630
+}
+```
+
+### Example Response
+
+```json
+{
+    "message": "Trade created successfully.",
+    "symbol": "ETHUSDT",
+    "direction": "buy",
+    "profit_loss": 60,
+    "risk_reward": 4
+}
+```
+
+### Input Validation and Error Handling
+
+The API uses Pydantic models to validate incoming trade data.
+
+Validation includes:
+
+- Non-empty trading symbols.
+- Valid buy or sell directions.
+- Positive numerical values.
+- Correct stop-loss and take-profit positioning.
+- Rejection of invalid trade quantities.
+
+HTTP response codes:
+
+| Status Code | Description |
+|-------------|-------------|
+| 200 | Successful request |
+| 201 | Trade created successfully |
+| 404 | Trade not found |
+| 422 | Invalid request data |
+
+### API Testing
+
+The REST API includes automated tests covering CRUD operations,
+input validation, health checks, and error handling.
+
+Run API tests:
+
+```bash
+python -m pytest tests/test_api.py -v
+```
+
+Run the complete test suite with coverage:
+
+```bash
+python -m pytest --cov=. --cov-report=term-missing --cov-fail-under=95
+```
+
 
 ## Project Status
 
 Active development.
 
-The current version provides a functional command-line
-trading journal with persistent storage, performance
-analytics, CSV exports, and automated testing.
+
+The current version provides a functional command-line trading
+journal and REST API with persistent SQLite storage, performance
+analytics, CSV exports, input validation, and automated testing.
+
+The project currently includes 85 passing automated tests,
+including 14 dedicated API tests, and GitHub Actions continuous
+integration.
+
 
 ## Disclaimer
 
