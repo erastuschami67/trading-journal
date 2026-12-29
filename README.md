@@ -1,5 +1,12 @@
 # Trading Journal
 
+![CI](https://github.com/erastuschami67/trading-journal/actions/workflows/ci.yml/badge.svg)
+![Coverage](https://img.shields.io/badge/coverage-98.50%25-brightgreen)
+![Tests](https://img.shields.io/badge/tests-71%20passed-brightgreen)
+![Python](https://img.shields.io/badge/Python-3.13-blue)
+![SQLite](https://img.shields.io/badge/database-SQLite-blue)
+![Pytest](https://img.shields.io/badge/testing-Pytest-orange)
+
 A Python-based trading journal and performance analytics
 application designed to help traders record, manage,
 evaluate, and analyze their trading activities.
@@ -65,12 +72,17 @@ with Pytest.
 ```text
 trading-journal/
 │
+├── .github/
+│   └── workflows/
+│       └── ci.yml
+│
 ├── main.py
 ├── trade.py
 ├── calculator.py
 ├── database.py
 ├── analytics.py
 ├── exporter.py
+├── requirements.txt
 ├── README.md
 ├── .gitignore
 │
@@ -79,6 +91,7 @@ trading-journal/
     ├── test_calculator.py
     ├── test_database.py
     ├── test_exporter.py
+    ├── test_main.py
     └── test_trade.py
 ```
 
@@ -176,7 +189,7 @@ CSV exports, and selected edge cases.
 - Trade screenshot attachments
 - REST API integration
 - Broker and exchange integration
-- Continuous integration and deployment
+- Automated deployment (CD)
 - Web-based trading dashboard
 
 ## Project Status
