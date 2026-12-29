@@ -65,7 +65,7 @@ def get_trades():
 
 
 def get_trade_profits():
-    with connect() as conn:
+    with closing(connect()) as conn:
         cursor = conn.cursor()
 
         cursor.execute("SELECT profit_loss FROM trades ORDER BY created_at ASC, id ASC")
@@ -74,7 +74,7 @@ def get_trade_profits():
 
     return [row[0] for row in rows]
 def delete_trade(trade_id):
-    with connect() as conn:
+    with closing(connect()) as conn:
         cursor = conn.cursor()
 
         cursor.execute(
@@ -99,7 +99,7 @@ def update_trade(
     profit_loss,
     risk_reward
 ):
-    with connect() as conn:
+    with closing(connect()) as conn:
         cursor = conn.cursor()
 
         cursor.execute("""
@@ -131,7 +131,7 @@ def update_trade(
 
         return cursor.rowcount > 0   
 def search_trades(symbol):
-    with connect() as conn:
+    with closing(connect()) as conn:
         conn.row_factory = sqlite3.Row
         cursor = conn.cursor()
 

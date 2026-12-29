@@ -1,3 +1,4 @@
+from contextlib import closing
 import sqlite3
 import pytest
 import database
@@ -15,7 +16,7 @@ def test_db(tmp_path, monkeypatch):
 
 @pytest.fixture
 def sample_trade():
-    with database.connect() as conn:
+    with closing(database.connect()) as conn, conn:
         cursor = conn.execute(
             """
             INSERT INTO trades (

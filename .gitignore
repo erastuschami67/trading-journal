@@ -27,3 +27,6 @@ trades.json
 *.db-shm
 # Exported trading data
 trades_export.csv 
+.coverage
+.coverage.*
+htmlcov/
