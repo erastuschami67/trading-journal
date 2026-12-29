@@ -1,4 +1,12 @@
 
+import math
+
+from analytics import (
+    calculate_statistics,
+    calculate_advanced_statistics
+)
+
+from database import get_trade_profits, search_trades
 from database import delete_trade
 from database import get_trade_by_id, update_trade
 from contextlib import asynccontextmanager
@@ -161,4 +169,48 @@ def remove_trade(trade_id: int) -> dict:
     return {
         "message": "Trade deleted successfully.",
         "trade_id": trade_id
+    }
+
+
+def serialize_statistics(statistics: dict) -> dict:
+    return {
+        key: None
+        if isinstance(value, float) and not math.isfinite(value)
+        else value
+        for key, value in statistics.items()
+    }
+@app.get("/analytics/summary", tags=["Analytics"])
+def analytics_summary() -> dict:
+    profits = get_trade_profits()
+    statistics = calculate_statistics(profits)
+
+    return serialize_statistics(statistics)
+@app.get("/analytics/advanced", tags=["Analytics"])
+def analytics_advanced() -> dict:
+    profits = get_trade_profits()
+
+    return calculate_advanced_statistics(profits)
+@app.get("/analytics/equity-curve", tags=["Analytics"])
+def analytics_equity_curve() -> dict:
+    profits = get_trade_profits()
+    statistics = calculate_advanced_statistics(profits)
+
+    return {
+        "equity_curve": statistics["equity_curve"]
+    }
+@app.get("/analytics/symbol/{symbol}", tags=["Analytics"])
+def analytics_by_symbol(symbol: str) -> dict:
+    symbol = symbol.strip().upper()
+    trades = search_trades(symbol)
+
+    profits = [
+        trade["profit_loss"]
+        for trade in trades
+    ]
+
+    statistics = calculate_statistics(profits)
+
+    return {
+        "symbol": symbol,
+        **serialize_statistics(statistics)
     }
