@@ -1,0 +1,29 @@
+# Virtual environment
+.venv/
+venv/
+
+# Python cache
+__pycache__/
+*.pyc
+
+# Environment variables
+.env
+.env.*
+
+# Editor settings
+.vscode/
+
+# Testing cache
+.pytest_cache/
+
+# Local trading data
+*.db
+*.sqlite3
+trades.json
+# Local trading database
+*.db
+*.db-journal
+*.db-wal
+*.db-shm
+# Exported trading data
+trades_export.csv 
