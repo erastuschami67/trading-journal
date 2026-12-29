@@ -162,3 +162,173 @@ def test_invalid_quantity(client, sample_trade):
     response = client.post("/trades", json=sample_trade)
 
     assert response.status_code == 422
+
+
+def test_analytics_summary_empty(client):
+    response = client.get("/analytics/summary")
+
+    assert response.status_code == 200
+
+    data = response.json()
+
+    assert data["total_trades"] == 0
+    assert data["winning_trades"] == 0
+    assert data["losing_trades"] == 0
+    assert data["win_rate"] == 0
+    assert data["net_profit"] == 0
+    assert data["profit_factor"] == 0
+
+
+def test_analytics_summary_winning_trade(client, sample_trade):
+    created = client.post("/trades", json=sample_trade)
+    assert created.status_code == 201
+
+    response = client.get("/analytics/summary")
+
+    assert response.status_code == 200
+
+    data = response.json()
+
+    assert data["total_trades"] == 1
+    assert data["winning_trades"] == 1
+    assert data["losing_trades"] == 0
+    assert data["win_rate"] == 100
+    assert data["gross_profit"] == 40
+    assert data["net_profit"] == 40
+    assert data["average_win"] == 40
+    assert data["expectancy"] == 40
+    assert data["profit_factor"] is None
+
+
+def test_analytics_summary_mixed_trades(client, sample_trade):
+    trades = [
+        {**sample_trade, "exit_price": 2620},
+        {**sample_trade, "exit_price": 2595},
+        {**sample_trade, "exit_price": 2600},
+    ]
+
+    for trade in trades:
+        response = client.post("/trades", json=trade)
+        assert response.status_code == 201
+
+    response = client.get("/analytics/summary")
+
+    assert response.status_code == 200
+
+    data = response.json()
+
+    assert data["total_trades"] == 3
+    assert data["winning_trades"] == 1
+    assert data["losing_trades"] == 1
+    assert data["breakeven_trades"] == 1
+    assert data["gross_profit"] == 40
+    assert data["gross_loss"] == 10
+    assert data["net_profit"] == 30
+    assert data["average_win"] == 40
+    assert data["average_loss"] == 10
+    assert data["profit_factor"] == 4
+    assert data["expectancy"] == 10
+    assert data["win_rate"] == pytest.approx(100 / 3)
+
+
+def test_analytics_advanced_empty(client):
+    response = client.get("/analytics/advanced")
+
+    assert response.status_code == 200
+
+    data = response.json()
+
+    assert data["equity_curve"] == [0]
+    assert data["max_drawdown"] == 0
+    assert data["longest_winning_streak"] == 0
+    assert data["longest_losing_streak"] == 0
+
+
+def test_analytics_advanced_mixed_trades(client, sample_trade):
+    exit_prices = [2620, 2610, 2595, 2595, 2615]
+
+    for exit_price in exit_prices:
+        trade = {**sample_trade, "exit_price": exit_price}
+
+        response = client.post("/trades", json=trade)
+        assert response.status_code == 201
+
+    response = client.get("/analytics/advanced")
+
+    assert response.status_code == 200
+
+    data = response.json()
+
+    assert data["equity_curve"] == [0, 40, 60, 50, 40, 70]
+    assert data["max_drawdown"] == 20
+    assert data["longest_winning_streak"] == 2
+    assert data["longest_losing_streak"] == 2
+
+
+def test_analytics_equity_curve_empty(client):
+    response = client.get("/analytics/equity-curve")
+
+    assert response.status_code == 200
+    assert response.json() == {"equity_curve": [0]}
+
+
+def test_analytics_equity_curve(client, sample_trade):
+    exit_prices = [2620, 2595, 2610]
+
+    for exit_price in exit_prices:
+        trade = {**sample_trade, "exit_price": exit_price}
+
+        response = client.post("/trades", json=trade)
+        assert response.status_code == 201
+
+    response = client.get("/analytics/equity-curve")
+
+    assert response.status_code == 200
+    assert response.json() == {
+        "equity_curve": [0, 40, 30, 50]
+    }
+
+
+def test_analytics_by_symbol(client, sample_trade):
+    gold_trade = {**sample_trade, "symbol": "XAUUSD"}
+    bitcoin_trade = {**sample_trade, "symbol": "BTCUSD"}
+
+    assert client.post("/trades", json=gold_trade).status_code == 201
+    assert client.post("/trades", json=bitcoin_trade).status_code == 201
+
+    response = client.get("/analytics/symbol/XAUUSD")
+
+    assert response.status_code == 200
+
+    data = response.json()
+
+    assert data["symbol"] == "XAUUSD"
+    assert data["total_trades"] == 1
+    assert data["net_profit"] == 40
+
+
+def test_analytics_symbol_case_insensitive(client, sample_trade):
+    response = client.post("/trades", json=sample_trade)
+    assert response.status_code == 201
+
+    response = client.get("/analytics/symbol/xauusd")
+
+    assert response.status_code == 200
+
+    data = response.json()
+
+    assert data["symbol"] == "XAUUSD"
+    assert data["total_trades"] == 1
+    assert data["net_profit"] == 40
+
+
+def test_analytics_nonexistent_symbol(client):
+    response = client.get("/analytics/symbol/UNKNOWN")
+
+    assert response.status_code == 200
+
+    data = response.json()
+
+    assert data["symbol"] == "UNKNOWN"
+    assert data["total_trades"] == 0
+    assert data["net_profit"] == 0
