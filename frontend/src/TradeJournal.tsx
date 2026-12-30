@@ -1,4 +1,3 @@
-
 import { useEffect, useState } from "react";
 import type { FormEvent } from "react";
 
@@ -14,6 +13,8 @@ import {
   Target,
   Wallet,
   AlertCircle,
+  Download,
+  CheckCircle2,
 } from "lucide-react";
 
 import {
@@ -21,6 +22,7 @@ import {
   createTrade,
   updateTrade,
   deleteTrade,
+  downloadTradesCSV,
 } from "./api";
 
 import type { Trade, TradeInput } from "./api";
@@ -38,6 +40,8 @@ type TradeForm = {
   quantity: string;
   exit_price: string;
 };
+
+type ExportMode = "all" | "filtered";
 
 const EMPTY_FORM: TradeForm = {
   symbol: "",
@@ -62,6 +66,9 @@ const inputClass =
 
 const panelClass =
   "rounded-xl border border-slate-800 bg-slate-900";
+
+const exportButtonClass =
+  "inline-flex items-center justify-center gap-2 rounded-lg border border-slate-700 px-4 py-2.5 text-sm font-medium text-slate-300 transition hover:border-emerald-500 hover:bg-emerald-500/10 hover:text-emerald-400 disabled:cursor-not-allowed disabled:opacity-40";
 
 function formatMoney(value: number): string {
   const amount = Math.abs(value).toLocaleString(
@@ -98,6 +105,7 @@ function getErrorMessage(error: unknown): string {
 export default function TradeJournal({
   onTradesChanged,
 }: TradeJournalProps) {
+
   const [trades, setTrades] = useState<Trade[]>([]);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -106,13 +114,32 @@ export default function TradeJournal({
   const [formError, setFormError] = useState("");
   const [success, setSuccess] = useState("");
 
+  // Export state
+
+  const [exporting, setExporting] =
+    useState<ExportMode | null>(null);
+
+  const [exportError, setExportError] =
+    useState("");
+
+  const [exportSuccess, setExportSuccess] =
+    useState("");
+
+  // Search and filter state
+
   const [search, setSearch] = useState("");
+
   const [directionFilter, setDirectionFilter] =
     useState("all");
+
   const [resultFilter, setResultFilter] =
     useState("all");
 
-  const [showForm, setShowForm] = useState(false);
+  // Trade form state
+
+  const [showForm, setShowForm] =
+    useState(false);
+
   const [editingId, setEditingId] =
     useState<number | null>(null);
 
@@ -122,7 +149,7 @@ export default function TradeJournal({
   const [form, setForm] =
     useState<TradeForm>(EMPTY_FORM);
 
-  // Load trade records from the backend.
+  // Load trade records from the backend
 
   async function loadTrades() {
     setLoading(true);
@@ -168,7 +195,7 @@ export default function TradeJournal({
     };
   }, []);
 
-  // Calculate performance metrics.
+  // Performance metrics
 
   const totalTrades = trades.length;
 
@@ -186,7 +213,7 @@ export default function TradeJournal({
       ? (winningTrades / totalTrades) * 100
       : 0;
 
-  // Search and filter trade records.
+  // Search and filter trade records
 
   const filteredTrades = trades.filter((trade) => {
     const matchesSearch = trade.symbol
@@ -208,7 +235,65 @@ export default function TradeJournal({
     );
   });
 
-  // Open the Add Trade form.
+  const exportBusy =
+    loading || saving || exporting !== null;
+
+  // Export all or filtered trades
+
+  async function handleExport(
+    mode: ExportMode
+  ) {
+    if (exportBusy) return;
+
+    if (mode === "all" && totalTrades === 0) {
+      return;
+    }
+
+    if (
+      mode === "filtered" &&
+      filteredTrades.length === 0
+    ) {
+      return;
+    }
+
+    setExporting(mode);
+    setExportError("");
+    setExportSuccess("");
+
+    try {
+      if (mode === "all") {
+
+        await downloadTradesCSV();
+
+        setExportSuccess(
+          "Trade history CSV download started."
+        );
+
+      } else {
+
+        const tradeIds = filteredTrades.map(
+          (trade) => trade.id
+        );
+
+        await downloadTradesCSV(tradeIds);
+
+        setExportSuccess(
+          `CSV download started for ${tradeIds.length} filtered trade${tradeIds.length === 1 ? "" : "s"}.`
+        );
+      }
+
+    } catch (err) {
+
+      setExportError(getErrorMessage(err));
+
+    } finally {
+
+      setExporting(null);
+
+    }
+  }
+
+  // Open the Add Trade form
 
   function openAddForm() {
     setForm({ ...EMPTY_FORM });
@@ -218,7 +303,7 @@ export default function TradeJournal({
     setShowForm(true);
   }
 
-  // Open the Edit Trade form.
+  // Open the Edit Trade form
 
   function openEditForm(trade: Trade) {
     setEditingId(trade.id);
@@ -257,9 +342,10 @@ export default function TradeJournal({
     }));
   }
 
-  // Validate and prepare the API payload.
+  // Validate and prepare the API payload
 
   function validateForm(): TradeInput {
+
     const payload: TradeInput = {
       symbol: form.symbol.trim().toUpperCase(),
       direction: form.direction,
@@ -320,7 +406,7 @@ export default function TradeJournal({
     return payload;
   }
 
-  // Save a new trade or update an existing trade.
+  // Save a new trade or update an existing trade
 
   async function handleSubmit(
     event: FormEvent<HTMLFormElement>
@@ -338,13 +424,17 @@ export default function TradeJournal({
       setSaving(true);
 
       if (editingId !== null) {
+
         await updateTrade(editingId, payload);
 
         setSuccess("Trade updated successfully.");
+
       } else {
+
         await createTrade(payload);
 
         setSuccess("Trade added successfully.");
+
       }
 
       setShowForm(false);
@@ -354,14 +444,19 @@ export default function TradeJournal({
       await loadTrades();
 
       onTradesChanged?.();
+
     } catch (err) {
+
       setFormError(getErrorMessage(err));
+
     } finally {
+
       setSaving(false);
+
     }
   }
 
-  // Delete a trade after confirmation.
+  // Delete a trade after confirmation
 
   async function handleDelete() {
     if (!deleteTarget || saving) return;
@@ -371,23 +466,31 @@ export default function TradeJournal({
     setSuccess("");
 
     try {
+
       await deleteTrade(deleteTarget.id);
 
       setDeleteTarget(null);
+
       setSuccess("Trade deleted successfully.");
 
       await loadTrades();
 
       onTradesChanged?.();
+
     } catch (err) {
+
       setError(getErrorMessage(err));
+
       setDeleteTarget(null);
+
     } finally {
+
       setSaving(false);
+
     }
   }
 
-  // Calculate the form's estimated risk/reward.
+  // Estimated risk/reward
 
   const entry = Number(form.entry);
   const stopLoss = Number(form.stop_loss);
@@ -445,6 +548,7 @@ export default function TradeJournal({
       {/* Page header */}
 
       <div className="flex flex-wrap items-center justify-between gap-4">
+
         <div>
           <h1 className="text-3xl font-bold">
             Trade Journal
@@ -458,12 +562,13 @@ export default function TradeJournal({
         <button
           type="button"
           onClick={openAddForm}
-          disabled={saving}
+          disabled={saving || exporting !== null}
           className="flex items-center gap-2 rounded-lg bg-emerald-600 px-5 py-3 font-semibold text-white transition hover:bg-emerald-500 disabled:opacity-50"
         >
           <Plus size={20} />
           Add Trade
         </button>
+
       </div>
 
       {/* Feedback messages */}
@@ -474,6 +579,7 @@ export default function TradeJournal({
           className="flex items-center gap-3 rounded-lg border border-red-900 bg-red-950/40 p-4 text-red-400"
         >
           <AlertCircle size={20} />
+
           <span>{error}</span>
         </div>
       )}
@@ -498,6 +604,7 @@ export default function TradeJournal({
       {/* Performance cards */}
 
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+
         {metrics.map((metric) => {
           const Icon = metric.icon;
 
@@ -507,6 +614,7 @@ export default function TradeJournal({
               className={`${panelClass} p-5`}
             >
               <div className="flex items-center justify-between">
+
                 <p className="text-sm text-slate-400">
                   {metric.label}
                 </p>
@@ -515,6 +623,7 @@ export default function TradeJournal({
                   size={22}
                   className="text-emerald-400"
                 />
+
               </div>
 
               <p
@@ -524,17 +633,21 @@ export default function TradeJournal({
                   ? "—"
                   : metric.value}
               </p>
+
             </div>
           );
         })}
+
       </div>
 
       {/* Search and filters */}
 
       <div className={`${panelClass} p-4`}>
+
         <div className="flex flex-wrap items-center gap-3">
 
           <div className="relative min-w-48 flex-1">
+
             <Search
               size={18}
               className="absolute left-3 top-3.5 text-slate-500"
@@ -550,6 +663,7 @@ export default function TradeJournal({
               }
               className={`${inputClass} pl-10`}
             />
+
           </div>
 
           <select
@@ -563,7 +677,9 @@ export default function TradeJournal({
             <option value="all">
               All Directions
             </option>
+
             <option value="buy">Buy</option>
+
             <option value="sell">Sell</option>
           </select>
 
@@ -578,8 +694,11 @@ export default function TradeJournal({
             <option value="all">
               All Results
             </option>
+
             <option value="WIN">Win</option>
+
             <option value="LOSS">Loss</option>
+
             <option value="BREAKEVEN">
               Breakeven
             </option>
@@ -589,7 +708,7 @@ export default function TradeJournal({
             type="button"
             title="Refresh trades"
             aria-label="Refresh trades"
-            disabled={loading || saving}
+            disabled={exportBusy}
             onClick={() => void loadTrades()}
             className="rounded-lg border border-slate-700 p-3 text-slate-400 hover:bg-slate-800 disabled:opacity-50"
           >
@@ -598,14 +717,21 @@ export default function TradeJournal({
               className={loading ? "animate-spin" : ""}
             />
           </button>
+
         </div>
+
       </div>
 
       {/* Trade history table */}
 
       <div className={panelClass}>
-        <div className="flex items-center justify-between p-5">
+
+        {/* Trade history header and export controls */}
+
+        <div className="flex flex-wrap items-center justify-between gap-4 p-5">
+
           <div>
+
             <h2 className="text-xl font-semibold">
               Trade History
             </h2>
@@ -613,34 +739,173 @@ export default function TradeJournal({
             <p className="mt-1 text-sm text-slate-400">
               Your recorded closed trades
             </p>
+
           </div>
 
-          <span className="text-sm text-slate-400">
-            {filteredTrades.length} of {totalTrades} trades
-          </span>
+          <div className="flex flex-wrap items-center gap-3">
+
+            <span className="text-sm text-slate-400">
+              {filteredTrades.length} of {totalTrades} trades
+            </span>
+
+            {/* Export all trades */}
+
+            <button
+              type="button"
+              title="Download all trade records as CSV"
+              disabled={
+                exportBusy || totalTrades === 0
+              }
+              onClick={() =>
+                void handleExport("all")
+              }
+              className={exportButtonClass}
+            >
+
+              {exporting === "all" ? (
+                <RefreshCw
+                  size={17}
+                  className="animate-spin"
+                />
+              ) : (
+                <Download size={17} />
+              )}
+
+              {exporting === "all"
+                ? "Exporting..."
+                : "Export All"}
+
+            </button>
+
+            {/* Export filtered trades */}
+
+            <button
+              type="button"
+              title="Download matching trade records as CSV"
+              disabled={
+                exportBusy ||
+                filteredTrades.length === 0
+              }
+              onClick={() =>
+                void handleExport("filtered")
+              }
+              className={exportButtonClass}
+            >
+
+              {exporting === "filtered" ? (
+                <RefreshCw
+                  size={17}
+                  className="animate-spin"
+                />
+              ) : (
+                <Download size={17} />
+              )}
+
+              {exporting === "filtered"
+                ? "Exporting..."
+                : "Export Filtered"}
+
+            </button>
+
+          </div>
+
         </div>
 
+        {/* Export error message */}
+
+        {exportError && (
+
+          <div
+            role="alert"
+            className="mx-5 mb-4 flex items-center gap-3 rounded-lg border border-red-900 bg-red-950/40 p-3 text-sm text-red-400"
+          >
+
+            <AlertCircle
+              size={18}
+              className="shrink-0"
+            />
+
+            <span className="flex-1">
+              {exportError}
+            </span>
+
+            <button
+              type="button"
+              aria-label="Dismiss export error"
+              onClick={() => setExportError("")}
+            >
+              <X size={18} />
+            </button>
+
+          </div>
+
+        )}
+
+        {/* Export success message */}
+
+        {exportSuccess && (
+
+          <div
+            role="status"
+            className="mx-5 mb-4 flex items-center gap-3 rounded-lg border border-emerald-900 bg-emerald-950/40 p-3 text-sm text-emerald-400"
+          >
+
+            <CheckCircle2
+              size={18}
+              className="shrink-0"
+            />
+
+            <span className="flex-1">
+              {exportSuccess}
+            </span>
+
+            <button
+              type="button"
+              aria-label="Dismiss export message"
+              onClick={() => setExportSuccess("")}
+            >
+              <X size={18} />
+            </button>
+
+          </div>
+
+        )}
+
+        {/* Trade table */}
+
         {loading ? (
+
           <div className="p-12 text-center text-slate-400">
             Loading trades...
           </div>
+
         ) : error && trades.length === 0 ? (
+
           <div className="p-12 text-center text-red-400">
             Unable to load trade records.
           </div>
+
         ) : filteredTrades.length === 0 ? (
+
           <div className="p-12 text-center text-slate-400">
+
             <BookOpen
               size={40}
               className="mx-auto mb-4 text-slate-600"
             />
 
             <p>No matching trades found.</p>
+
           </div>
+
         ) : (
+
           <div className="overflow-x-auto">
+
             <table className="w-full whitespace-nowrap text-left text-sm">
+
               <thead className="border-y border-slate-800 text-slate-400">
+
                 <tr>
                   {[
                     "Symbol",
@@ -655,32 +920,40 @@ export default function TradeJournal({
                     "Result",
                     "Actions",
                   ].map((heading) => (
+
                     <th
                       key={heading}
                       className="px-5 py-4 font-medium"
                     >
                       {heading}
                     </th>
+
                   ))}
                 </tr>
+
               </thead>
 
               <tbody>
+
                 {filteredTrades.map((trade) => {
+
                   const result = getResult(
                     trade.profit_loss
                   );
 
                   return (
+
                     <tr
                       key={trade.id}
                       className="border-b border-slate-800 transition last:border-b-0 hover:bg-slate-800/40"
                     >
+
                       <td className="px-5 py-4 font-semibold">
                         {trade.symbol}
                       </td>
 
                       <td className="px-5 py-4">
+
                         <span
                           className={`rounded-md px-2.5 py-1 text-xs font-semibold ${
                             trade.direction === "buy"
@@ -690,6 +963,7 @@ export default function TradeJournal({
                         >
                           {trade.direction.toUpperCase()}
                         </span>
+
                       </td>
 
                       <td className="px-5 py-4">
@@ -729,6 +1003,7 @@ export default function TradeJournal({
                       </td>
 
                       <td className="px-5 py-4">
+
                         <span
                           className={`rounded-md px-2.5 py-1 text-xs font-semibold ${
                             result === "WIN"
@@ -740,19 +1015,24 @@ export default function TradeJournal({
                         >
                           {result}
                         </span>
+
                       </td>
 
                       <td className="px-5 py-4">
+
                         <div className="flex items-center gap-2">
+
                           <button
                             type="button"
                             title="Edit trade"
                             aria-label={`Edit ${trade.symbol}`}
-                            disabled={saving}
+                            disabled={
+                              saving || exporting !== null
+                            }
                             onClick={() =>
                               openEditForm(trade)
                             }
-                            className="rounded-lg p-2 text-slate-400 hover:bg-slate-700 hover:text-white"
+                            className="rounded-lg p-2 text-slate-400 hover:bg-slate-700 hover:text-white disabled:opacity-40"
                           >
                             <Pencil size={17} />
                           </button>
@@ -761,37 +1041,53 @@ export default function TradeJournal({
                             type="button"
                             title="Delete trade"
                             aria-label={`Delete ${trade.symbol}`}
-                            disabled={saving}
+                            disabled={
+                              saving || exporting !== null
+                            }
                             onClick={() =>
                               setDeleteTarget(trade)
                             }
-                            className="rounded-lg p-2 text-red-400 hover:bg-red-500/10"
+                            className="rounded-lg p-2 text-red-400 hover:bg-red-500/10 disabled:opacity-40"
                           >
                             <Trash2 size={17} />
                           </button>
+
                         </div>
+
                       </td>
+
                     </tr>
+
                   );
                 })}
+
               </tbody>
+
             </table>
+
           </div>
+
         )}
+
       </div>
 
       {/* Add / Edit Trade modal */}
 
       {showForm && (
+
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-sm">
+
           <div
             role="dialog"
             aria-modal="true"
             aria-labelledby="trade-form-title"
             className="max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-2xl border border-slate-700 bg-slate-900 p-6 shadow-2xl"
           >
+
             <div className="mb-6 flex items-center justify-between">
+
               <div>
+
                 <h2
                   id="trade-form-title"
                   className="text-2xl font-bold"
@@ -804,6 +1100,7 @@ export default function TradeJournal({
                 <p className="mt-1 text-sm text-slate-400">
                   Enter your closed trade details.
                 </p>
+
               </div>
 
               <button
@@ -815,24 +1112,31 @@ export default function TradeJournal({
               >
                 <X size={24} />
               </button>
+
             </div>
 
             {formError && (
+
               <div
                 role="alert"
                 className="mb-5 rounded-lg border border-red-900 bg-red-950/40 p-3 text-sm text-red-400"
               >
                 {formError}
               </div>
+
             )}
 
             <form onSubmit={handleSubmit}>
+
               <fieldset
                 disabled={saving}
                 className="space-y-5"
               >
+
                 <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+
                   <label className="space-y-2">
+
                     <span className="text-sm text-slate-300">
                       Symbol
                     </span>
@@ -851,9 +1155,11 @@ export default function TradeJournal({
                       }
                       className={inputClass}
                     />
+
                   </label>
 
                   <label className="space-y-2">
+
                     <span className="text-sm text-slate-300">
                       Direction
                     </span>
@@ -869,15 +1175,19 @@ export default function TradeJournal({
                       className={inputClass}
                     >
                       <option value="buy">BUY</option>
+
                       <option value="sell">SELL</option>
                     </select>
+
                   </label>
 
                   {NUMERIC_FIELDS.map((field) => (
+
                     <label
                       key={field.key}
                       className="space-y-2"
                     >
+
                       <span className="text-sm text-slate-300">
                         {field.label}
                       </span>
@@ -897,10 +1207,13 @@ export default function TradeJournal({
                         }
                         className={inputClass}
                       />
+
                     </label>
+
                   ))}
 
                   <div className="space-y-2">
+
                     <p className="text-sm text-slate-300">
                       Estimated Risk / Reward
                     </p>
@@ -910,10 +1223,13 @@ export default function TradeJournal({
                         ? `1:${estimatedRR.toFixed(2)}`
                         : "—"}
                     </div>
+
                   </div>
+
                 </div>
 
                 <div className="flex justify-end gap-3 border-t border-slate-800 pt-5">
+
                   <button
                     type="button"
                     onClick={closeForm}
@@ -932,28 +1248,39 @@ export default function TradeJournal({
                         ? "Update Trade"
                         : "Save Trade"}
                   </button>
+
                 </div>
+
               </fieldset>
+
             </form>
+
           </div>
+
         </div>
+
       )}
 
       {/* Delete confirmation modal */}
 
       {deleteTarget && (
+
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-sm">
+
           <div
             role="dialog"
             aria-modal="true"
             aria-labelledby="delete-trade-title"
             className="w-full max-w-md rounded-2xl border border-slate-700 bg-slate-900 p-6 shadow-2xl"
           >
+
             <div className="mb-4 flex h-12 w-12 items-center justify-center rounded-full bg-red-500/10">
+
               <Trash2
                 size={24}
                 className="text-red-400"
               />
+
             </div>
 
             <h2
@@ -965,13 +1292,16 @@ export default function TradeJournal({
 
             <p className="mt-3 text-slate-400">
               Are you sure you want to delete the{" "}
+
               <strong className="text-white">
                 {deleteTarget.symbol}
               </strong>{" "}
+
               trade? This action cannot be undone.
             </p>
 
             <div className="mt-6 flex justify-end gap-3">
+
               <button
                 type="button"
                 disabled={saving}
@@ -989,10 +1319,16 @@ export default function TradeJournal({
               >
                 {saving ? "Deleting..." : "Delete Trade"}
               </button>
+
             </div>
+
           </div>
+
         </div>
+
       )}
+
     </div>
+
   );
 }

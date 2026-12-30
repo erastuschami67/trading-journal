@@ -1,10 +1,11 @@
 import math
 
 from contextlib import asynccontextmanager
-from typing import Literal
+from typing import Annotated, Literal
 
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import Response
 
 from pydantic import (
     BaseModel,
@@ -19,6 +20,8 @@ from analytics import (
 )
 
 from calculator import calculate_position_size
+
+from exporter import build_trades_csv
 
 from database import (
     initialize_database,
@@ -112,6 +115,15 @@ class PositionSizeRequest(BaseModel):
     direction: Literal["buy", "sell"]
 
 
+# Trade export request model
+
+class TradeExportRequest(BaseModel):
+
+    trade_ids: list[
+        Annotated[int, Field(gt=0, strict=True)]
+    ]
+
+
 # Application lifespan
 
 @asynccontextmanager
@@ -143,6 +155,9 @@ app.add_middleware(
     allow_credentials=False,
     allow_methods=["*"],
     allow_headers=["*"],
+    expose_headers=[
+        "Content-Disposition",
+    ],
 )
 
 
@@ -202,6 +217,126 @@ def create_trade(data: TradeCreate) -> dict:
     }
 
 
+# Generate downloadable CSV response
+
+def create_csv_response(
+    trades,
+    filename="trades_export.csv",
+) -> Response:
+
+    content = build_trades_csv(trades)
+
+    return Response(
+        content=content,
+        media_type="text/csv",
+        headers={
+            "Content-Disposition":
+                f'attachment; filename="{filename}"',
+
+            "Cache-Control": "no-store",
+        },
+    )
+
+
+# Export all trades
+
+@app.get(
+    "/trades/export",
+    tags=["Export"],
+    response_class=Response,
+    responses={
+        200: {
+            "description": "CSV file download",
+            "content": {
+                "text/csv": {},
+            },
+        },
+    },
+)
+def export_all_trades() -> Response:
+
+    trades = get_trades()
+
+    return create_csv_response(
+        trades,
+        filename="trades_export.csv",
+    )
+
+
+# Export selected or filtered trades
+
+@app.post(
+    "/trades/export",
+    tags=["Export"],
+    response_class=Response,
+    responses={
+        200: {
+            "description": "Filtered CSV file download",
+            "content": {
+                "text/csv": {},
+            },
+        },
+    },
+)
+def export_selected_trades(
+    data: TradeExportRequest,
+) -> Response:
+
+    # Remove duplicate IDs while preserving order
+
+    trade_ids = list(
+        dict.fromkeys(data.trade_ids)
+    )
+
+    # An empty selection returns a header-only CSV
+
+    if not trade_ids:
+
+        return create_csv_response(
+            [],
+            filename="filtered_trades_export.csv",
+        )
+
+    # Retrieve existing trades
+
+    trades = get_trades()
+
+    trades_by_id = {
+        trade["id"]: trade
+        for trade in trades
+    }
+
+    # Detect trades that no longer exist
+
+    missing_ids = [
+        trade_id
+        for trade_id in trade_ids
+        if trade_id not in trades_by_id
+    ]
+
+    if missing_ids:
+
+        raise HTTPException(
+            status_code=409,
+            detail=(
+                "Some selected trades no longer exist. "
+                "Refresh the trade journal and try again."
+            ),
+        )
+
+    # Preserve the requested trade order
+
+    selected_trades = [
+        trades_by_id[trade_id]
+        for trade_id in trade_ids
+    ]
+
+    return create_csv_response(
+        selected_trades,
+        filename="filtered_trades_export.csv",
+    )
+
+
 # Retrieve a specific trade
 
 @app.get("/trades/{trade_id}")
@@ -222,7 +357,10 @@ def retrieve_trade(trade_id: int):
 # Update an existing trade
 
 @app.put("/trades/{trade_id}")
-def edit_trade(trade_id: int, data: TradeCreate) -> dict:
+def edit_trade(
+    trade_id: int,
+    data: TradeCreate,
+) -> dict:
 
     trade = Trade(
         symbol=data.symbol,
@@ -289,7 +427,8 @@ def serialize_statistics(statistics: dict) -> dict:
 
     return {
         key: None
-        if isinstance(value, float) and not math.isfinite(value)
+        if isinstance(value, float)
+        and not math.isfinite(value)
         else value
         for key, value in statistics.items()
     }
@@ -297,7 +436,10 @@ def serialize_statistics(statistics: dict) -> dict:
 
 # Analytics summary endpoint
 
-@app.get("/analytics/summary", tags=["Analytics"])
+@app.get(
+    "/analytics/summary",
+    tags=["Analytics"],
+)
 def analytics_summary() -> dict:
 
     profits = get_trade_profits()
@@ -309,7 +451,10 @@ def analytics_summary() -> dict:
 
 # Advanced analytics endpoint
 
-@app.get("/analytics/advanced", tags=["Analytics"])
+@app.get(
+    "/analytics/advanced",
+    tags=["Analytics"],
+)
 def analytics_advanced() -> dict:
 
     profits = get_trade_profits()
@@ -319,7 +464,10 @@ def analytics_advanced() -> dict:
 
 # Equity curve endpoint
 
-@app.get("/analytics/equity-curve", tags=["Analytics"])
+@app.get(
+    "/analytics/equity-curve",
+    tags=["Analytics"],
+)
 def analytics_equity_curve() -> dict:
 
     profits = get_trade_profits()
@@ -333,7 +481,10 @@ def analytics_equity_curve() -> dict:
 
 # Analytics by trading symbol
 
-@app.get("/analytics/symbol/{symbol}", tags=["Analytics"])
+@app.get(
+    "/analytics/symbol/{symbol}",
+    tags=["Analytics"],
+)
 def analytics_by_symbol(symbol: str) -> dict:
 
     symbol = symbol.strip().upper()
@@ -359,7 +510,9 @@ def analytics_by_symbol(symbol: str) -> dict:
     "/calculator/position-size",
     tags=["Calculator"],
 )
-def position_size_calculator(data: PositionSizeRequest) -> dict:
+def position_size_calculator(
+    data: PositionSizeRequest,
+) -> dict:
 
     try:
 

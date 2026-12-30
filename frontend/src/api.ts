@@ -89,12 +89,18 @@ export interface PositionSizeResult
   potential_loss: number;
 }
 
-// Shared API request function
+// Trade export request
 
-async function fetchAPI<T>(
+export interface TradeExportInput {
+  trade_ids: number[];
+}
+
+// Shared HTTP request function
+
+async function requestAPI(
   endpoint: string,
   options: RequestInit = {}
-): Promise<T> {
+): Promise<Response> {
 
   const headers = new Headers(options.headers);
 
@@ -135,6 +141,21 @@ async function fetchAPI<T>(
 
     throw new Error(message);
   }
+
+  return response;
+}
+
+// Shared JSON request function
+
+async function fetchAPI<T>(
+  endpoint: string,
+  options: RequestInit = {}
+): Promise<T> {
+
+  const response = await requestAPI(
+    endpoint,
+    options
+  );
 
   return response.json() as Promise<T>;
 }
@@ -229,5 +250,92 @@ export function calculatePositionSize(
       method: "POST",
       body: JSON.stringify(data),
     }
+  );
+}
+
+// Browser file download helper
+
+function downloadFile(
+  blob: Blob,
+  filename: string
+): void {
+
+  const url = URL.createObjectURL(blob);
+
+  const link = document.createElement("a");
+
+  link.href = url;
+
+  link.download = filename;
+
+  link.style.display = "none";
+
+  document.body.appendChild(link);
+
+  try {
+
+    link.click();
+
+  } finally {
+
+    link.remove();
+
+    window.setTimeout(() => {
+
+      URL.revokeObjectURL(url);
+
+    }, 30000);
+  }
+}
+
+// Export all or selected trades
+
+export async function downloadTradesCSV(
+  tradeIds?: number[]
+): Promise<void> {
+
+  const isFiltered = tradeIds !== undefined;
+
+  const options: RequestInit = {
+    method: isFiltered ? "POST" : "GET",
+
+    headers: {
+      Accept: "text/csv",
+    },
+  };
+
+  if (isFiltered) {
+
+    const payload: TradeExportInput = {
+      trade_ids: tradeIds,
+    };
+
+    options.body = JSON.stringify(payload);
+  }
+
+  const response = await requestAPI(
+    "/trades/export",
+    options
+  );
+
+  const contentType =
+    response.headers.get("Content-Type") || "";
+
+  if (!contentType.toLowerCase().startsWith("text/csv")) {
+
+    throw new Error(
+      "The server returned an invalid CSV response."
+    );
+  }
+
+  const blob = await response.blob();
+
+  const filename = isFiltered
+    ? "filtered_trades_export.csv"
+    : "trades_export.csv";
+
+  downloadFile(
+    blob,
+    filename
   );
 }
