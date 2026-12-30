@@ -3,12 +3,24 @@ import math
 from contextlib import asynccontextmanager
 from typing import Annotated, Literal
 
-from fastapi import FastAPI, HTTPException
+from fastapi import (
+    APIRouter,
+    Depends,
+    FastAPI,
+    HTTPException,
+    Request,
+    Response,
+)
+
+from fastapi.exceptions import RequestValidationError
+
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import Response
+
+from fastapi.responses import JSONResponse
 
 from pydantic import (
     BaseModel,
+    ConfigDict,
     Field,
     field_validator,
     model_validator,
@@ -34,12 +46,38 @@ from database import (
     update_trade,
 )
 
+from auth_api import (
+    router as authentication_router,
+    get_current_user,
+    get_allowed_origins,
+    require_csrf,
+)
+
+from sessions import initialize_sessions
+
 from trade import Trade
+
+
+# Main API router
+
+router = APIRouter()
+
+
+# Authenticated user dependency
+
+CurrentUser = Annotated[
+    dict,
+    Depends(get_current_user)
+]
 
 
 # Trade request model
 
 class TradeCreate(BaseModel):
+
+    model_config = ConfigDict(
+        extra="forbid"
+    )
 
     symbol: str
 
@@ -62,7 +100,10 @@ class TradeCreate(BaseModel):
         value = value.strip().upper()
 
         if not value:
-            raise ValueError("Symbol cannot be empty.")
+
+            raise ValueError(
+                "Symbol cannot be empty."
+            )
 
         return value
 
@@ -72,12 +113,18 @@ class TradeCreate(BaseModel):
         if self.direction == "buy":
 
             if not self.stop_loss < self.entry < self.take_profit:
-                raise ValueError("Invalid buy trade levels.")
+
+                raise ValueError(
+                    "Invalid buy trade levels."
+                )
 
         if self.direction == "sell":
 
             if not self.take_profit < self.entry < self.stop_loss:
-                raise ValueError("Invalid sell trade levels.")
+
+                raise ValueError(
+                    "Invalid sell trade levels."
+                )
 
         return self
 
@@ -119,6 +166,10 @@ class PositionSizeRequest(BaseModel):
 
 class TradeExportRequest(BaseModel):
 
+    model_config = ConfigDict(
+        extra="forbid"
+    )
+
     trade_ids: list[
         Annotated[int, Field(gt=0, strict=True)]
     ]
@@ -131,39 +182,14 @@ async def lifespan(app: FastAPI):
 
     initialize_database()
 
+    initialize_sessions()
+
     yield
 
 
-# FastAPI application
+# Public root endpoint
 
-app = FastAPI(
-    title="Trading Journal API",
-    description="REST API for trading journal and performance analytics.",
-    version="2.0.0-dev",
-    lifespan=lifespan,
-)
-
-
-# CORS configuration
-
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=[
-        "http://localhost:5173",
-        "http://127.0.0.1:5173",
-    ],
-    allow_credentials=False,
-    allow_methods=["*"],
-    allow_headers=["*"],
-    expose_headers=[
-        "Content-Disposition",
-    ],
-)
-
-
-# Root endpoint
-
-@app.get("/")
+@router.get("/")
 def root() -> dict:
 
     return {
@@ -172,9 +198,9 @@ def root() -> dict:
     }
 
 
-# Health check endpoint
+# Public health endpoint
 
-@app.get("/health")
+@router.get("/health")
 def health_check() -> dict:
 
     return {
@@ -182,20 +208,34 @@ def health_check() -> dict:
     }
 
 
-# Retrieve all trades
+# Retrieve the authenticated user's trades
 
-@app.get("/trades")
-def list_trades() -> list[dict]:
+@router.get("/trades")
+def list_trades(
+    user: CurrentUser,
+) -> list[dict]:
 
-    trades = get_trades()
+    trades = get_trades(
+        user_id=user["id"]
+    )
 
-    return [dict(trade) for trade in trades]
+    return [
+        dict(trade)
+        for trade in trades
+    ]
 
 
-# Create a new trade
+# Create a trade for the authenticated user
 
-@app.post("/trades", status_code=201)
-def create_trade(data: TradeCreate) -> dict:
+@router.post(
+    "/trades",
+    status_code=201,
+    dependencies=[Depends(require_csrf)],
+)
+def create_trade(
+    data: TradeCreate,
+    user: CurrentUser,
+) -> dict:
 
     trade = Trade(
         symbol=data.symbol,
@@ -206,18 +246,24 @@ def create_trade(data: TradeCreate) -> dict:
         quantity=data.quantity,
     )
 
-    save_trade(trade, data.exit_price)
+    save_trade(
+        trade,
+        data.exit_price,
+        user_id=user["id"],
+    )
 
     return {
         "message": "Trade created successfully.",
         "symbol": trade.symbol,
         "direction": trade.direction,
-        "profit_loss": trade.profit_loss(data.exit_price),
+        "profit_loss": trade.profit_loss(
+            data.exit_price
+        ),
         "risk_reward": trade.risk_reward(),
     }
 
 
-# Generate downloadable CSV response
+# Create downloadable CSV response
 
 def create_csv_response(
     trades,
@@ -238,9 +284,9 @@ def create_csv_response(
     )
 
 
-# Export all trades
+# Export all trades belonging to the current user
 
-@app.get(
+@router.get(
     "/trades/export",
     tags=["Export"],
     response_class=Response,
@@ -253,9 +299,13 @@ def create_csv_response(
         },
     },
 )
-def export_all_trades() -> Response:
+def export_all_trades(
+    user: CurrentUser,
+) -> Response:
 
-    trades = get_trades()
+    trades = get_trades(
+        user_id=user["id"]
+    )
 
     return create_csv_response(
         trades,
@@ -263,12 +313,13 @@ def export_all_trades() -> Response:
     )
 
 
-# Export selected or filtered trades
+# Export selected trades belonging to the current user
 
-@app.post(
+@router.post(
     "/trades/export",
     tags=["Export"],
     response_class=Response,
+    dependencies=[Depends(require_csrf)],
     responses={
         200: {
             "description": "Filtered CSV file download",
@@ -280,15 +331,12 @@ def export_all_trades() -> Response:
 )
 def export_selected_trades(
     data: TradeExportRequest,
+    user: CurrentUser,
 ) -> Response:
-
-    # Remove duplicate IDs while preserving order
 
     trade_ids = list(
         dict.fromkeys(data.trade_ids)
     )
-
-    # An empty selection returns a header-only CSV
 
     if not trade_ids:
 
@@ -297,16 +345,14 @@ def export_selected_trades(
             filename="filtered_trades_export.csv",
         )
 
-    # Retrieve existing trades
-
-    trades = get_trades()
+    trades = get_trades(
+        user_id=user["id"]
+    )
 
     trades_by_id = {
         trade["id"]: trade
         for trade in trades
     }
-
-    # Detect trades that no longer exist
 
     missing_ids = [
         trade_id
@@ -324,8 +370,6 @@ def export_selected_trades(
             ),
         )
 
-    # Preserve the requested trade order
-
     selected_trades = [
         trades_by_id[trade_id]
         for trade_id in trade_ids
@@ -337,12 +381,18 @@ def export_selected_trades(
     )
 
 
-# Retrieve a specific trade
+# Retrieve a specific owned trade
 
-@app.get("/trades/{trade_id}")
-def retrieve_trade(trade_id: int):
+@router.get("/trades/{trade_id}")
+def retrieve_trade(
+    trade_id: int,
+    user: CurrentUser,
+):
 
-    trade = get_trade_by_id(trade_id)
+    trade = get_trade_by_id(
+        trade_id,
+        user_id=user["id"],
+    )
 
     if trade is None:
 
@@ -354,12 +404,16 @@ def retrieve_trade(trade_id: int):
     return dict(trade)
 
 
-# Update an existing trade
+# Update an owned trade
 
-@app.put("/trades/{trade_id}")
+@router.put(
+    "/trades/{trade_id}",
+    dependencies=[Depends(require_csrf)],
+)
 def edit_trade(
     trade_id: int,
     data: TradeCreate,
+    user: CurrentUser,
 ) -> dict:
 
     trade = Trade(
@@ -382,6 +436,7 @@ def edit_trade(
         data.exit_price,
         trade.profit_loss(data.exit_price),
         trade.risk_reward(),
+        user_id=user["id"],
     )
 
     if not updated:
@@ -396,17 +451,28 @@ def edit_trade(
         "trade_id": trade_id,
         "symbol": trade.symbol,
         "direction": trade.direction,
-        "profit_loss": trade.profit_loss(data.exit_price),
+        "profit_loss": trade.profit_loss(
+            data.exit_price
+        ),
         "risk_reward": trade.risk_reward(),
     }
 
 
-# Delete a trade
+# Delete an owned trade
 
-@app.delete("/trades/{trade_id}")
-def remove_trade(trade_id: int) -> dict:
+@router.delete(
+    "/trades/{trade_id}",
+    dependencies=[Depends(require_csrf)],
+)
+def remove_trade(
+    trade_id: int,
+    user: CurrentUser,
+) -> dict:
 
-    deleted = delete_trade(trade_id)
+    deleted = delete_trade(
+        trade_id,
+        user_id=user["id"],
+    )
 
     if not deleted:
 
@@ -423,7 +489,9 @@ def remove_trade(trade_id: int) -> dict:
 
 # Serialize statistics safely
 
-def serialize_statistics(statistics: dict) -> dict:
+def serialize_statistics(
+    statistics: dict
+) -> dict:
 
     return {
         key: None
@@ -434,69 +502,97 @@ def serialize_statistics(statistics: dict) -> dict:
     }
 
 
-# Analytics summary endpoint
+# Private analytics summary
 
-@app.get(
+@router.get(
     "/analytics/summary",
     tags=["Analytics"],
 )
-def analytics_summary() -> dict:
+def analytics_summary(
+    user: CurrentUser,
+) -> dict:
 
-    profits = get_trade_profits()
+    profits = get_trade_profits(
+        user_id=user["id"]
+    )
 
-    statistics = calculate_statistics(profits)
+    statistics = calculate_statistics(
+        profits
+    )
 
-    return serialize_statistics(statistics)
+    return serialize_statistics(
+        statistics
+    )
 
 
-# Advanced analytics endpoint
+# Private advanced analytics
 
-@app.get(
+@router.get(
     "/analytics/advanced",
     tags=["Analytics"],
 )
-def analytics_advanced() -> dict:
+def analytics_advanced(
+    user: CurrentUser,
+) -> dict:
 
-    profits = get_trade_profits()
+    profits = get_trade_profits(
+        user_id=user["id"]
+    )
 
-    return calculate_advanced_statistics(profits)
+    return calculate_advanced_statistics(
+        profits
+    )
 
 
-# Equity curve endpoint
+# Private equity curve
 
-@app.get(
+@router.get(
     "/analytics/equity-curve",
     tags=["Analytics"],
 )
-def analytics_equity_curve() -> dict:
+def analytics_equity_curve(
+    user: CurrentUser,
+) -> dict:
 
-    profits = get_trade_profits()
+    profits = get_trade_profits(
+        user_id=user["id"]
+    )
 
-    statistics = calculate_advanced_statistics(profits)
+    statistics = calculate_advanced_statistics(
+        profits
+    )
 
     return {
         "equity_curve": statistics["equity_curve"],
     }
 
 
-# Analytics by trading symbol
+# Private analytics by trading symbol
 
-@app.get(
+@router.get(
     "/analytics/symbol/{symbol}",
     tags=["Analytics"],
 )
-def analytics_by_symbol(symbol: str) -> dict:
+def analytics_by_symbol(
+    symbol: str,
+    user: CurrentUser,
+) -> dict:
 
     symbol = symbol.strip().upper()
 
-    trades = search_trades(symbol)
+    trades = search_trades(
+        symbol,
+        user_id=user["id"],
+    )
 
     profits = [
         trade["profit_loss"]
         for trade in trades
     ]
 
-    statistics = calculate_statistics(profits)
+    statistics = calculate_statistics(
+        profits
+    )
 
     return {
         "symbol": symbol,
@@ -504,9 +600,10 @@ def analytics_by_symbol(symbol: str) -> dict:
     }
 
 
-# Position size calculator endpoint
+# Public position size calculator
+# Does not access account-specific records
 
-@app.post(
+@router.post(
     "/calculator/position-size",
     tags=["Calculator"],
 )
@@ -516,7 +613,7 @@ def position_size_calculator(
 
     try:
 
-        result = calculate_position_size(
+        return calculate_position_size(
             account_balance=data.account_balance,
             risk_percentage=data.risk_percentage,
             entry=data.entry,
@@ -525,11 +622,121 @@ def position_size_calculator(
             direction=data.direction,
         )
 
-        return result
-
     except ValueError as error:
 
         raise HTTPException(
             status_code=422,
             detail=str(error),
         ) from error
+
+
+# Application factory
+
+def create_app() -> FastAPI:
+
+    application = FastAPI(
+        title="Trading Journal API",
+        description=(
+            "Authenticated REST API for trading journal "
+            "and performance analytics."
+        ),
+        version="2.0.0-dev",
+        lifespan=lifespan,
+    )
+
+    application.add_middleware(
+        CORSMiddleware,
+        allow_origins=get_allowed_origins(),
+        allow_credentials=True,
+        allow_methods=[
+            "GET",
+            "POST",
+            "PUT",
+            "DELETE",
+        ],
+        allow_headers=[
+            "Content-Type",
+            "X-CSRF-Protection",
+        ],
+        expose_headers=[
+            "Content-Disposition",
+        ],
+    )
+
+    # Prevent sensitive responses from being cached
+
+    @application.middleware("http")
+    async def disable_response_caching(
+        request: Request,
+        call_next,
+    ):
+
+        response = await call_next(request)
+
+        response.headers[
+            "Cache-Control"
+        ] = "no-store"
+
+        return response
+
+    # Remove submitted values from validation errors
+
+    @application.exception_handler(
+        RequestValidationError
+    )
+    async def validation_error_handler(
+        request: Request,
+        exc: RequestValidationError,
+    ):
+
+        if request.url.path.startswith("/auth/"):
+
+            return JSONResponse(
+                status_code=422,
+                content={
+                    "detail": "Invalid authentication request.",
+                },
+                headers={
+                    "Cache-Control": "no-store",
+                },
+            )
+
+        safe_errors = [
+            {
+                "loc": list(error.get("loc", [])),
+                "msg": error.get(
+                    "msg",
+                    "Validation error"
+                ),
+                "type": error.get(
+                    "type",
+                    "validation_error"
+                ),
+            }
+            for error in exc.errors()
+        ]
+
+        return JSONResponse(
+            status_code=422,
+            content={
+                "detail": safe_errors,
+            },
+            headers={
+                "Cache-Control": "no-store",
+            },
+        )
+
+    # Register application routers
+
+    application.include_router(
+        authentication_router
+    )
+
+    application.include_router(router)
+
+    return application
+
+
+# Main application instance
+
+app = create_app()

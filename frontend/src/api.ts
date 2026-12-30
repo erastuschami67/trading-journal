@@ -1,4 +1,43 @@
-const API_BASE_URL = "http://127.0.0.1:8000";
+const API_BASE_URL = "/api";
+
+export const SESSION_EXPIRED_EVENT =
+  "trading-journal:session-expired";
+
+// Authentication interfaces
+
+export interface UserAccount {
+  id: number;
+  username: string;
+  email: string;
+  created_at: string;
+}
+
+export interface RegisterInput {
+  username: string;
+  email: string;
+  password: string;
+}
+
+export interface LoginInput {
+  username: string;
+  password: string;
+}
+
+// HTTP error class
+
+export class ApiError extends Error {
+
+  readonly status: number;
+
+  constructor(message: string, status: number) {
+
+    super(message);
+
+    this.name = "ApiError";
+
+    this.status = status;
+  }
+}
 
 // Analytics interfaces
 
@@ -104,8 +143,36 @@ async function requestAPI(
 
   const headers = new Headers(options.headers);
 
+  const method = (
+    options.method || "GET"
+  ).toUpperCase();
+
   if (options.body) {
-    headers.set("Content-Type", "application/json");
+
+    headers.set(
+      "Content-Type",
+      "application/json"
+    );
+  }
+
+  if (!headers.has("Accept")) {
+
+    headers.set(
+      "Accept",
+      "application/json"
+    );
+  }
+
+  // CSRF protection for modifying requests
+
+  if (
+    !["GET", "HEAD", "OPTIONS"].includes(method)
+  ) {
+
+    headers.set(
+      "X-CSRF-Protection",
+      "1"
+    );
   }
 
   const response = await fetch(
@@ -113,6 +180,9 @@ async function requestAPI(
     {
       ...options,
       headers,
+      credentials: "same-origin",
+      cache: "no-store",
+      redirect: "error",
     }
   );
 
@@ -122,7 +192,8 @@ async function requestAPI(
       .json()
       .catch(() => null);
 
-    let message = `API request failed: ${response.status}`;
+    let message =
+      `API request failed: ${response.status}`;
 
     if (typeof errorData?.detail === "string") {
 
@@ -136,10 +207,28 @@ async function requestAPI(
             error.msg || "Validation error"
         )
         .join("; ");
-
     }
 
-    throw new Error(message);
+    // Detect expiration of protected sessions
+
+    if (
+      response.status === 401 &&
+      (
+        endpoint === "/trades" ||
+        endpoint.startsWith("/trades/") ||
+        endpoint.startsWith("/analytics/")
+      )
+    ) {
+
+      window.dispatchEvent(
+        new Event(SESSION_EXPIRED_EVENT)
+      );
+    }
+
+    throw new ApiError(
+      message,
+      response.status
+    );
   }
 
   return response;
@@ -158,6 +247,57 @@ async function fetchAPI<T>(
   );
 
   return response.json() as Promise<T>;
+}
+
+// Register a new account
+
+export function registerUser(
+  data: RegisterInput
+): Promise<UserAccount> {
+
+  return fetchAPI<UserAccount>(
+    "/auth/register",
+    {
+      method: "POST",
+      body: JSON.stringify(data),
+    }
+  );
+}
+
+// Login
+
+export function loginUser(
+  data: LoginInput
+): Promise<UserAccount> {
+
+  return fetchAPI<UserAccount>(
+    "/auth/login",
+    {
+      method: "POST",
+      body: JSON.stringify(data),
+    }
+  );
+}
+
+// Retrieve authenticated account
+
+export function getCurrentUser(): Promise<UserAccount> {
+
+  return fetchAPI<UserAccount>(
+    "/auth/me"
+  );
+}
+
+// Logout
+
+export async function logoutUser(): Promise<void> {
+
+  await requestAPI(
+    "/auth/logout",
+    {
+      method: "POST",
+    }
+  );
 }
 
 // Analytics endpoints
@@ -187,7 +327,9 @@ export function getEquityCurve(): Promise<EquityCurve> {
 
 export function getTrades(): Promise<Trade[]> {
 
-  return fetchAPI<Trade[]>("/trades");
+  return fetchAPI<Trade[]>(
+    "/trades"
+  );
 }
 
 export function getTrade(
@@ -321,7 +463,9 @@ export async function downloadTradesCSV(
   const contentType =
     response.headers.get("Content-Type") || "";
 
-  if (!contentType.toLowerCase().startsWith("text/csv")) {
+  if (
+    !contentType.toLowerCase().startsWith("text/csv")
+  ) {
 
     throw new Error(
       "The server returned an invalid CSV response."

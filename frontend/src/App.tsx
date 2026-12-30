@@ -1,4 +1,3 @@
-
 import { useEffect, useState } from 'react'
 
 import {
@@ -10,6 +9,10 @@ import {
   Wallet,
   Target,
   Activity,
+  LogOut,
+  UserCircle,
+  Loader2,
+  ShieldAlert,
 } from 'lucide-react'
 
 import {
@@ -26,16 +29,23 @@ import {
   getAnalyticsSummary,
   getEquityCurve,
   getTrades,
+  getCurrentUser,
+  logoutUser,
+  ApiError,
+  SESSION_EXPIRED_EVENT,
 } from './api'
 
 import type {
   AnalyticsSummary,
   Trade,
+  UserAccount,
 } from './api'
 
 import TradeJournal from './TradeJournal'
 import Analytics from './Analytics'
 import RiskCalculator from './RiskCalculator'
+import AuthPage from './AuthPage'
+
 
 type Page =
   | 'dashboard'
@@ -43,18 +53,28 @@ type Page =
   | 'analytics'
   | 'calculator'
 
-function App() {
 
-  // Navigation state
+interface AuthenticatedAppProps {
+  user: UserAccount
+  onLogout: () => Promise<void>
+  loggingOut: boolean
+  logoutError: string
+}
+
+
+// Authenticated trading application
+
+function AuthenticatedApp({
+  user,
+  onLogout,
+  loggingOut,
+  logoutError,
+}: AuthenticatedAppProps) {
 
   const [activePage, setActivePage] =
     useState<Page>('dashboard')
 
-  // Dashboard refresh trigger
-
   const [refreshKey, setRefreshKey] = useState(0)
-
-  // Dashboard data
 
   const [summary, setSummary] =
     useState<AnalyticsSummary | null>(null)
@@ -70,7 +90,8 @@ function App() {
   const [error, setError] =
     useState<string | null>(null)
 
-  // Fetch dashboard data from FastAPI
+
+  // Fetch dashboard data
 
   useEffect(() => {
 
@@ -120,17 +141,17 @@ function App() {
 
   }, [refreshKey])
 
-  // Refresh dashboard after trade changes
 
   function refreshDashboard() {
 
     setLoading(true)
 
-    setRefreshKey((previous) => previous + 1)
+    setRefreshKey(
+      (previous) => previous + 1
+    )
 
   }
 
-  // Format profit and loss
 
   function formatProfit(value: number) {
 
@@ -141,7 +162,6 @@ function App() {
 
   }
 
-  // Format price values
 
   function formatPrice(value: number) {
 
@@ -150,6 +170,7 @@ function App() {
     })
 
   }
+
 
   // Sidebar navigation
 
@@ -181,7 +202,8 @@ function App() {
 
   ]
 
-  // Dashboard performance metrics
+
+  // Dashboard metrics
 
   const metrics = [
 
@@ -198,6 +220,7 @@ function App() {
       value: summary
         ? formatProfit(summary.net_profit)
         : '—',
+
       color:
         summary && summary.net_profit < 0
           ? 'text-red-400'
@@ -226,7 +249,6 @@ function App() {
 
   ]
 
-  // Prepare equity curve data
 
   const chartData = equityCurve.map(
     (equity, index) => ({
@@ -235,11 +257,11 @@ function App() {
     })
   )
 
-  // Display five most recent trades
 
   const recentTrades = [...trades]
     .sort((a, b) => b.id - a.id)
     .slice(0, 5)
+
 
   return (
 
@@ -247,9 +269,9 @@ function App() {
 
       {/* Sidebar */}
 
-      <aside className="w-64 shrink-0 min-h-screen border-r border-slate-800 bg-slate-900 p-6">
+      <aside className="w-64 shrink-0 min-h-screen border-r border-slate-800 bg-slate-900 p-6 flex flex-col">
 
-        {/* Application branding */}
+        {/* Branding */}
 
         <div className="flex items-center gap-3 mb-12">
 
@@ -263,6 +285,7 @@ function App() {
           </h1>
 
         </div>
+
 
         {/* Navigation */}
 
@@ -294,13 +317,90 @@ function App() {
 
         </nav>
 
+
+        {/* User account */}
+
+        <div className="mt-auto pt-8">
+
+          <div className="border-t border-slate-800 pt-5">
+
+            <div className="flex items-center gap-3 mb-4">
+
+              <div className="shrink-0 rounded-full bg-emerald-500/10 p-2">
+
+                <UserCircle
+                  size={25}
+                  className="text-emerald-400"
+                />
+
+              </div>
+
+              <div className="min-w-0">
+
+                <p className="text-sm font-semibold truncate">
+                  {user.username}
+                </p>
+
+                <p className="text-xs text-slate-400 truncate">
+                  {user.email}
+                </p>
+
+              </div>
+
+            </div>
+
+
+            {logoutError && (
+
+              <p
+                role="alert"
+                className="mb-3 text-xs text-red-400"
+              >
+                {logoutError}
+              </p>
+
+            )}
+
+
+            <button
+              type="button"
+              onClick={() => void onLogout()}
+              disabled={loggingOut}
+              className="w-full flex items-center gap-3 rounded-lg p-3 text-left text-slate-400 hover:bg-red-500/10 hover:text-red-400 transition-colors disabled:opacity-50"
+            >
+
+              {loggingOut ? (
+
+                <Loader2
+                  size={20}
+                  className="animate-spin"
+                />
+
+              ) : (
+
+                <LogOut size={20} />
+
+              )}
+
+              {loggingOut
+                ? 'Signing out...'
+                : 'Sign out'}
+
+            </button>
+
+          </div>
+
+        </div>
+
       </aside>
+
 
       {/* Main content */}
 
       <main className="flex-1 min-w-0 p-8">
 
-        {/* Trade Journal page */}
+
+        {/* Trade Journal */}
 
         {activePage === 'journal' && (
 
@@ -310,7 +410,8 @@ function App() {
 
         )}
 
-        {/* Advanced Analytics page */}
+
+        {/* Advanced Analytics */}
 
         {activePage === 'analytics' && (
 
@@ -318,7 +419,8 @@ function App() {
 
         )}
 
-        {/* Risk Calculator page */}
+
+        {/* Risk Calculator */}
 
         {activePage === 'calculator' && (
 
@@ -326,13 +428,12 @@ function App() {
 
         )}
 
-        {/* Dashboard page */}
+
+        {/* Dashboard */}
 
         {activePage === 'dashboard' && (
 
           <>
-
-            {/* Dashboard header */}
 
             <header className="mb-8">
 
@@ -343,8 +444,6 @@ function App() {
               <p className="text-slate-400 mt-2">
                 Track, analyze and improve your trading performance.
               </p>
-
-              {/* API connection status */}
 
               <div className="flex items-center gap-2 mt-4 text-sm">
 
@@ -372,6 +471,7 @@ function App() {
 
             </header>
 
+
             {/* Error message */}
 
             {error && (
@@ -392,6 +492,7 @@ function App() {
               </div>
 
             )}
+
 
             {/* Performance metrics */}
 
@@ -442,6 +543,7 @@ function App() {
               ))}
 
             </div>
+
 
             {/* Equity curve */}
 
@@ -561,6 +663,7 @@ function App() {
 
             </section>
 
+
             {/* Recent trades */}
 
             <section className="mt-8 bg-slate-900 border border-slate-800 rounded-xl p-6">
@@ -588,6 +691,7 @@ function App() {
                 </button>
 
               </div>
+
 
               {loading ? (
 
@@ -751,6 +855,360 @@ function App() {
     </div>
 
   )
+
 }
+
+
+// Root authentication component
+
+function App() {
+
+  const [user, setUser] =
+    useState<UserAccount | null>(null)
+
+  const [checkingSession, setCheckingSession] =
+    useState(true)
+
+  const [sessionError, setSessionError] =
+    useState('')
+
+  const [sessionCheckKey, setSessionCheckKey] =
+    useState(0)
+
+  const [notice, setNotice] =
+    useState('')
+
+  const [loggingOut, setLoggingOut] =
+    useState(false)
+
+  const [logoutError, setLogoutError] =
+    useState('')
+
+
+  // Restore the existing session
+
+  useEffect(() => {
+
+    let active = true
+
+    async function restoreSession() {
+
+      try {
+
+        const account = await getCurrentUser()
+
+        if (!active) return
+
+        setUser(account)
+        setSessionError('')
+
+      } catch (err) {
+
+        if (!active) return
+
+        setUser(null)
+
+        if (
+          err instanceof ApiError &&
+          err.status === 401
+        ) {
+
+          setSessionError('')
+
+        } else {
+
+          setSessionError(
+            'Unable to verify your session. Please check that the backend is running and try again.'
+          )
+
+        }
+
+      } finally {
+
+        if (active) {
+          setCheckingSession(false)
+        }
+
+      }
+
+    }
+
+    void restoreSession()
+
+    return () => {
+      active = false
+    }
+
+  }, [sessionCheckKey])
+
+
+  // Verify authentication when a protected request
+  // reports an expired or invalid session.
+
+  useEffect(() => {
+
+    if (!user) return
+
+    let active = true
+
+    let verifying = false
+
+    async function handleSessionExpired() {
+
+      if (verifying) return
+
+      verifying = true
+
+      try {
+
+        const account = await getCurrentUser()
+
+        if (!active) return
+
+        if (account.id !== user?.id) {
+
+          setUser(account)
+
+        }
+
+      } catch (err) {
+
+        if (!active) return
+
+        setUser(null)
+        setLogoutError('')
+
+        if (
+          err instanceof ApiError &&
+          err.status === 401
+        ) {
+
+          setNotice(
+            'Your session has expired. Please sign in again.'
+          )
+
+        } else {
+
+          setSessionError(
+            'Unable to verify your session. Please try again.'
+          )
+
+        }
+
+      } finally {
+
+        verifying = false
+
+      }
+
+    }
+
+    function onSessionExpired() {
+
+      void handleSessionExpired()
+
+    }
+
+    window.addEventListener(
+      SESSION_EXPIRED_EVENT,
+      onSessionExpired
+    )
+
+    return () => {
+
+      active = false
+
+      window.removeEventListener(
+        SESSION_EXPIRED_EVENT,
+        onSessionExpired
+      )
+
+    }
+
+  }, [user])
+
+
+  // Successful authentication
+
+  function handleAuthenticated(account: UserAccount) {
+
+    setNotice('')
+    setSessionError('')
+    setLogoutError('')
+    setUser(account)
+
+  }
+
+
+  // Logout
+
+  async function handleLogout() {
+
+    if (loggingOut) return
+
+    setLoggingOut(true)
+    setLogoutError('')
+
+    try {
+
+      await logoutUser()
+
+      setUser(null)
+      setNotice('You have been signed out successfully.')
+
+    } catch (err) {
+
+      if (
+        err instanceof ApiError &&
+        err.status === 401
+      ) {
+
+        setUser(null)
+
+        setNotice(
+          'Your session has ended. Please sign in again.'
+        )
+
+      } else {
+
+        setLogoutError(
+          err instanceof Error
+            ? err.message
+            : 'Unable to sign out. Please try again.'
+        )
+
+      }
+
+    } finally {
+
+      setLoggingOut(false)
+
+    }
+
+  }
+
+
+  function retrySession() {
+
+    setCheckingSession(true)
+    setSessionError('')
+
+    setSessionCheckKey(
+      (previous) => previous + 1
+    )
+
+  }
+
+
+  // Session loading screen
+
+  if (checkingSession) {
+
+    return (
+
+      <div
+        role="status"
+        className="min-h-screen bg-slate-950 text-slate-100 flex items-center justify-center"
+      >
+
+        <div className="text-center">
+
+          <Loader2
+            size={40}
+            className="mx-auto mb-5 animate-spin text-emerald-400"
+          />
+
+          <h1 className="text-xl font-semibold">
+            Trading Journal
+          </h1>
+
+          <p className="mt-2 text-sm text-slate-400">
+            Checking your session...
+          </p>
+
+        </div>
+
+      </div>
+
+    )
+
+  }
+
+
+  // Session connection error
+
+  if (sessionError) {
+
+    return (
+
+      <div className="min-h-screen bg-slate-950 text-slate-100 flex items-center justify-center p-6">
+
+        <div className="w-full max-w-md rounded-xl border border-slate-800 bg-slate-900 p-8 text-center">
+
+          <ShieldAlert
+            size={40}
+            className="mx-auto mb-4 text-red-400"
+          />
+
+          <h1 className="text-xl font-semibold">
+            Connection Error
+          </h1>
+
+          <p
+            role="alert"
+            className="mt-3 text-sm text-slate-400"
+          >
+            {sessionError}
+          </p>
+
+          <button
+            type="button"
+            onClick={retrySession}
+            className="mt-6 w-full rounded-lg bg-emerald-600 px-4 py-3 font-semibold text-white hover:bg-emerald-500 transition-colors"
+          >
+            Try Again
+          </button>
+
+        </div>
+
+      </div>
+
+    )
+
+  }
+
+
+  // Unauthenticated users
+
+  if (!user) {
+
+    return (
+
+      <AuthPage
+        onAuthenticated={handleAuthenticated}
+        notice={notice}
+      />
+
+    )
+
+  }
+
+
+  // Authenticated users
+
+  return (
+
+    <AuthenticatedApp
+      key={user.id}
+      user={user}
+      onLogout={handleLogout}
+      loggingOut={loggingOut}
+      logoutError={logoutError}
+    />
+
+  )
+
+}
+
 
 export default App
