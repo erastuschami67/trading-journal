@@ -12,6 +12,7 @@ from database import get_trade_by_id, update_trade
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, HTTPException
+from fastapi.middleware.cors import CORSMiddleware
 from database import initialize_database, get_trades, save_trade
 from trade import Trade
 from pydantic import BaseModel, Field, field_validator, model_validator
@@ -61,7 +62,16 @@ app = FastAPI(
     version="2.0.0-dev",
     lifespan=lifespan
 )
-
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=[
+        "http://localhost:5173",
+        "http://127.0.0.1:5173",
+    ],
+    allow_credentials=False,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
 
 @app.get("/")
 def root() -> dict:
