@@ -1,35 +1,61 @@
-
 import math
 
-from analytics import (
-    calculate_statistics,
-    calculate_advanced_statistics
-)
-
-from database import get_trade_profits, search_trades
-from database import delete_trade
-from database import get_trade_by_id, update_trade
 from contextlib import asynccontextmanager
+from typing import Literal
 
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
-from database import initialize_database, get_trades, save_trade
+
+from pydantic import (
+    BaseModel,
+    Field,
+    field_validator,
+    model_validator,
+)
+
+from analytics import (
+    calculate_statistics,
+    calculate_advanced_statistics,
+)
+
+from calculator import calculate_position_size
+
+from database import (
+    initialize_database,
+    get_trades,
+    save_trade,
+    get_trade_profits,
+    search_trades,
+    delete_trade,
+    get_trade_by_id,
+    update_trade,
+)
+
 from trade import Trade
-from pydantic import BaseModel, Field, field_validator, model_validator
-from typing import Literal
+
+
+# Trade request model
 
 class TradeCreate(BaseModel):
+
     symbol: str
+
     direction: Literal["buy", "sell"]
+
     entry: float = Field(gt=0, allow_inf_nan=False)
+
     stop_loss: float = Field(gt=0, allow_inf_nan=False)
+
     take_profit: float = Field(gt=0, allow_inf_nan=False)
+
     quantity: float = Field(gt=0, allow_inf_nan=False)
+
     exit_price: float = Field(gt=0, allow_inf_nan=False)
 
     @field_validator("symbol")
     @classmethod
     def validate_symbol(cls, value: str) -> str:
+
         value = value.strip().upper()
 
         if not value:
@@ -39,29 +65,75 @@ class TradeCreate(BaseModel):
 
     @model_validator(mode="after")
     def validate_trade_levels(self):
+
         if self.direction == "buy":
+
             if not self.stop_loss < self.entry < self.take_profit:
                 raise ValueError("Invalid buy trade levels.")
 
         if self.direction == "sell":
+
             if not self.take_profit < self.entry < self.stop_loss:
                 raise ValueError("Invalid sell trade levels.")
 
         return self
 
 
+# Position size calculator request model
+
+class PositionSizeRequest(BaseModel):
+
+    account_balance: float = Field(
+        gt=0,
+        allow_inf_nan=False,
+    )
+
+    risk_percentage: float = Field(
+        gt=0,
+        le=100,
+        allow_inf_nan=False,
+    )
+
+    entry: float = Field(
+        gt=0,
+        allow_inf_nan=False,
+    )
+
+    stop_loss: float = Field(
+        gt=0,
+        allow_inf_nan=False,
+    )
+
+    take_profit: float = Field(
+        gt=0,
+        allow_inf_nan=False,
+    )
+
+    direction: Literal["buy", "sell"]
+
+
+# Application lifespan
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+
     initialize_database()
+
     yield
 
+
+# FastAPI application
 
 app = FastAPI(
     title="Trading Journal API",
     description="REST API for trading journal and performance analytics.",
     version="2.0.0-dev",
-    lifespan=lifespan
+    lifespan=lifespan,
 )
+
+
+# CORS configuration
+
 app.add_middleware(
     CORSMiddleware,
     allow_origins=[
@@ -73,35 +145,50 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+
+# Root endpoint
+
 @app.get("/")
 def root() -> dict:
+
     return {
         "message": "Welcome to the Trading Journal API",
-        "version": "2.0.0-dev"
+        "version": "2.0.0-dev",
     }
 
+
+# Health check endpoint
 
 @app.get("/health")
 def health_check() -> dict:
+
     return {
-        "status": "healthy"
+        "status": "healthy",
     }
 
 
+# Retrieve all trades
+
 @app.get("/trades")
 def list_trades() -> list[dict]:
+
     trades = get_trades()
+
     return [dict(trade) for trade in trades]
+
+
+# Create a new trade
 
 @app.post("/trades", status_code=201)
 def create_trade(data: TradeCreate) -> dict:
+
     trade = Trade(
         symbol=data.symbol,
         direction=data.direction,
         entry=data.entry,
         stop_loss=data.stop_loss,
         take_profit=data.take_profit,
-        quantity=data.quantity
+        quantity=data.quantity,
     )
 
     save_trade(trade, data.exit_price)
@@ -111,30 +198,39 @@ def create_trade(data: TradeCreate) -> dict:
         "symbol": trade.symbol,
         "direction": trade.direction,
         "profit_loss": trade.profit_loss(data.exit_price),
-        "risk_reward": trade.risk_reward()
+        "risk_reward": trade.risk_reward(),
     }
+
+
+# Retrieve a specific trade
+
 @app.get("/trades/{trade_id}")
 def retrieve_trade(trade_id: int):
+
     trade = get_trade_by_id(trade_id)
 
     if trade is None:
+
         raise HTTPException(
             status_code=404,
-            detail="Trade not found."
+            detail="Trade not found.",
         )
 
     return dict(trade)
 
 
+# Update an existing trade
+
 @app.put("/trades/{trade_id}")
 def edit_trade(trade_id: int, data: TradeCreate) -> dict:
+
     trade = Trade(
         symbol=data.symbol,
         direction=data.direction,
         entry=data.entry,
         stop_loss=data.stop_loss,
         take_profit=data.take_profit,
-        quantity=data.quantity
+        quantity=data.quantity,
     )
 
     updated = update_trade(
@@ -147,13 +243,14 @@ def edit_trade(trade_id: int, data: TradeCreate) -> dict:
         trade.quantity,
         data.exit_price,
         trade.profit_loss(data.exit_price),
-        trade.risk_reward()
+        trade.risk_reward(),
     )
 
     if not updated:
+
         raise HTTPException(
             status_code=404,
-            detail="Trade not found."
+            detail="Trade not found.",
         )
 
     return {
@@ -162,55 +259,85 @@ def edit_trade(trade_id: int, data: TradeCreate) -> dict:
         "symbol": trade.symbol,
         "direction": trade.direction,
         "profit_loss": trade.profit_loss(data.exit_price),
-        "risk_reward": trade.risk_reward()
+        "risk_reward": trade.risk_reward(),
     }
 
 
+# Delete a trade
+
 @app.delete("/trades/{trade_id}")
 def remove_trade(trade_id: int) -> dict:
+
     deleted = delete_trade(trade_id)
 
     if not deleted:
+
         raise HTTPException(
             status_code=404,
-            detail="Trade not found."
+            detail="Trade not found.",
         )
 
     return {
         "message": "Trade deleted successfully.",
-        "trade_id": trade_id
+        "trade_id": trade_id,
     }
 
 
+# Serialize statistics safely
+
 def serialize_statistics(statistics: dict) -> dict:
+
     return {
         key: None
         if isinstance(value, float) and not math.isfinite(value)
         else value
         for key, value in statistics.items()
     }
+
+
+# Analytics summary endpoint
+
 @app.get("/analytics/summary", tags=["Analytics"])
 def analytics_summary() -> dict:
+
     profits = get_trade_profits()
+
     statistics = calculate_statistics(profits)
 
     return serialize_statistics(statistics)
+
+
+# Advanced analytics endpoint
+
 @app.get("/analytics/advanced", tags=["Analytics"])
 def analytics_advanced() -> dict:
+
     profits = get_trade_profits()
 
     return calculate_advanced_statistics(profits)
+
+
+# Equity curve endpoint
+
 @app.get("/analytics/equity-curve", tags=["Analytics"])
 def analytics_equity_curve() -> dict:
+
     profits = get_trade_profits()
+
     statistics = calculate_advanced_statistics(profits)
 
     return {
-        "equity_curve": statistics["equity_curve"]
+        "equity_curve": statistics["equity_curve"],
     }
+
+
+# Analytics by trading symbol
+
 @app.get("/analytics/symbol/{symbol}", tags=["Analytics"])
 def analytics_by_symbol(symbol: str) -> dict:
+
     symbol = symbol.strip().upper()
+
     trades = search_trades(symbol)
 
     profits = [
@@ -222,5 +349,34 @@ def analytics_by_symbol(symbol: str) -> dict:
 
     return {
         "symbol": symbol,
-        **serialize_statistics(statistics)
+        **serialize_statistics(statistics),
     }
+
+
+# Position size calculator endpoint
+
+@app.post(
+    "/calculator/position-size",
+    tags=["Calculator"],
+)
+def position_size_calculator(data: PositionSizeRequest) -> dict:
+
+    try:
+
+        result = calculate_position_size(
+            account_balance=data.account_balance,
+            risk_percentage=data.risk_percentage,
+            entry=data.entry,
+            stop_loss=data.stop_loss,
+            take_profit=data.take_profit,
+            direction=data.direction,
+        )
+
+        return result
+
+    except ValueError as error:
+
+        raise HTTPException(
+            status_code=422,
+            detail=str(error),
+        ) from error

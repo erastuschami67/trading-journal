@@ -6,6 +6,7 @@ import {
   TrendingUp,
   BookOpen,
   BarChart3,
+  Calculator,
   Wallet,
   Target,
   Activity,
@@ -34,8 +35,13 @@ import type {
 
 import TradeJournal from './TradeJournal'
 import Analytics from './Analytics'
+import RiskCalculator from './RiskCalculator'
 
-type Page = 'dashboard' | 'journal' | 'analytics'
+type Page =
+  | 'dashboard'
+  | 'journal'
+  | 'analytics'
+  | 'calculator'
 
 function App() {
 
@@ -64,7 +70,7 @@ function App() {
   const [error, setError] =
     useState<string | null>(null)
 
-  // Fetch dashboard data
+  // Fetch dashboard data from FastAPI
 
   useEffect(() => {
 
@@ -117,8 +123,11 @@ function App() {
   // Refresh dashboard after trade changes
 
   function refreshDashboard() {
+
     setLoading(true)
+
     setRefreshKey((previous) => previous + 1)
+
   }
 
   // Format profit and loss
@@ -132,6 +141,8 @@ function App() {
 
   }
 
+  // Format price values
+
   function formatPrice(value: number) {
 
     return value.toLocaleString('en-US', {
@@ -140,35 +151,47 @@ function App() {
 
   }
 
-  // Navigation
+  // Sidebar navigation
 
   const navigation = [
+
     {
       id: 'dashboard' as const,
       label: 'Dashboard',
       icon: LayoutDashboard,
     },
+
     {
       id: 'journal' as const,
       label: 'Trade Journal',
       icon: BookOpen,
     },
+
     {
       id: 'analytics' as const,
       label: 'Analytics',
       icon: BarChart3,
     },
+
+    {
+      id: 'calculator' as const,
+      label: 'Risk Calculator',
+      icon: Calculator,
+    },
+
   ]
 
-  // Dashboard metrics
+  // Dashboard performance metrics
 
   const metrics = [
+
     {
       label: 'Total Trades',
       icon: BookOpen,
       value: summary?.total_trades.toString() ?? '—',
       color: 'text-slate-100',
     },
+
     {
       label: 'Net Profit / Loss',
       icon: Wallet,
@@ -182,6 +205,7 @@ function App() {
             ? 'text-emerald-400'
             : 'text-slate-100',
     },
+
     {
       label: 'Win Rate',
       icon: Target,
@@ -190,6 +214,7 @@ function App() {
         : '—',
       color: 'text-slate-100',
     },
+
     {
       label: 'Profit Factor',
       icon: Activity,
@@ -198,16 +223,19 @@ function App() {
         : '—',
       color: 'text-slate-100',
     },
+
   ]
 
   // Prepare equity curve data
 
-  const chartData = equityCurve.map((equity, index) => ({
-    trade: index,
-    equity,
-  }))
+  const chartData = equityCurve.map(
+    (equity, index) => ({
+      trade: index,
+      equity,
+    })
+  )
 
-  // Five most recent trades
+  // Display five most recent trades
 
   const recentTrades = [...trades]
     .sort((a, b) => b.id - a.id)
@@ -220,6 +248,8 @@ function App() {
       {/* Sidebar */}
 
       <aside className="w-64 shrink-0 min-h-screen border-r border-slate-800 bg-slate-900 p-6">
+
+        {/* Application branding */}
 
         <div className="flex items-center gap-3 mb-12">
 
@@ -234,6 +264,8 @@ function App() {
 
         </div>
 
+        {/* Navigation */}
+
         <nav className="space-y-3">
 
           {navigation.map(({ id, label, icon: Icon }) => (
@@ -242,7 +274,9 @@ function App() {
               key={id}
               type="button"
               onClick={() => setActivePage(id)}
-              aria-current={activePage === id ? 'page' : undefined}
+              aria-current={
+                activePage === id ? 'page' : undefined
+              }
               className={`w-full flex items-center gap-3 rounded-lg p-3 text-left transition-colors ${
                 activePage === id
                   ? 'bg-emerald-500/10 text-emerald-400'
@@ -284,11 +318,21 @@ function App() {
 
         )}
 
+        {/* Risk Calculator page */}
+
+        {activePage === 'calculator' && (
+
+          <RiskCalculator />
+
+        )}
+
         {/* Dashboard page */}
 
         {activePage === 'dashboard' && (
 
           <>
+
+            {/* Dashboard header */}
 
             <header className="mb-8">
 
