@@ -1,5 +1,6 @@
-
 const API_BASE_URL = "http://127.0.0.1:8000";
+
+// Analytics interfaces
 
 export interface AnalyticsSummary {
   total_trades: number;
@@ -27,6 +28,8 @@ export interface EquityCurve {
   equity_curve: number[];
 }
 
+// Trade interfaces
+
 export interface TradeInput {
   symbol: string;
   direction: "buy" | "sell";
@@ -53,10 +56,46 @@ export interface TradeMutationResponse {
   risk_reward?: number;
 }
 
+// Position size calculator request
+
+export interface PositionSizeInput {
+  account_balance: number;
+  risk_percentage: number;
+  entry: number;
+  stop_loss: number;
+  take_profit: number;
+  direction: "buy" | "sell";
+}
+
+// Position size calculator response
+
+export interface PositionSizeResult
+  extends PositionSizeInput {
+
+  risk_amount: number;
+
+  stop_distance: number;
+
+  target_distance: number;
+
+  position_size: number;
+
+  position_value: number;
+
+  risk_reward: number;
+
+  potential_profit: number;
+
+  potential_loss: number;
+}
+
+// Shared API request function
+
 async function fetchAPI<T>(
   endpoint: string,
   options: RequestInit = {}
 ): Promise<T> {
+
   const headers = new Headers(options.headers);
 
   if (options.body) {
@@ -72,6 +111,7 @@ async function fetchAPI<T>(
   );
 
   if (!response.ok) {
+
     const errorData = await response
       .json()
       .catch(() => null);
@@ -79,14 +119,18 @@ async function fetchAPI<T>(
     let message = `API request failed: ${response.status}`;
 
     if (typeof errorData?.detail === "string") {
+
       message = errorData.detail;
+
     } else if (Array.isArray(errorData?.detail)) {
+
       message = errorData.detail
         .map(
           (error: { msg?: string }) =>
             error.msg || "Validation error"
         )
         .join("; ");
+
     }
 
     throw new Error(message);
@@ -98,18 +142,21 @@ async function fetchAPI<T>(
 // Analytics endpoints
 
 export function getAnalyticsSummary(): Promise<AnalyticsSummary> {
+
   return fetchAPI<AnalyticsSummary>(
     "/analytics/summary"
   );
 }
 
 export function getAdvancedAnalytics(): Promise<AdvancedAnalytics> {
+
   return fetchAPI<AdvancedAnalytics>(
     "/analytics/advanced"
   );
 }
 
 export function getEquityCurve(): Promise<EquityCurve> {
+
   return fetchAPI<EquityCurve>(
     "/analytics/equity-curve"
   );
@@ -118,18 +165,23 @@ export function getEquityCurve(): Promise<EquityCurve> {
 // Trade CRUD endpoints
 
 export function getTrades(): Promise<Trade[]> {
+
   return fetchAPI<Trade[]>("/trades");
 }
 
 export function getTrade(
   tradeId: number
 ): Promise<Trade> {
-  return fetchAPI<Trade>(`/trades/${tradeId}`);
+
+  return fetchAPI<Trade>(
+    `/trades/${tradeId}`
+  );
 }
 
 export function createTrade(
   trade: TradeInput
 ): Promise<TradeMutationResponse> {
+
   return fetchAPI<TradeMutationResponse>(
     "/trades",
     {
@@ -143,6 +195,7 @@ export function updateTrade(
   tradeId: number,
   trade: TradeInput
 ): Promise<TradeMutationResponse> {
+
   return fetchAPI<TradeMutationResponse>(
     `/trades/${tradeId}`,
     {
@@ -155,10 +208,26 @@ export function updateTrade(
 export function deleteTrade(
   tradeId: number
 ): Promise<TradeMutationResponse> {
+
   return fetchAPI<TradeMutationResponse>(
     `/trades/${tradeId}`,
     {
       method: "DELETE",
+    }
+  );
+}
+
+// Position size calculator endpoint
+
+export function calculatePositionSize(
+  data: PositionSizeInput
+): Promise<PositionSizeResult> {
+
+  return fetchAPI<PositionSizeResult>(
+    "/calculator/position-size",
+    {
+      method: "POST",
+      body: JSON.stringify(data),
     }
   );
 }
