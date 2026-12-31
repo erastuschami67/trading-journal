@@ -51,6 +51,10 @@ jobs:
           --cov=auth_api
           --cov=sessions
           --cov=claim_legacy_trades
+          --cov=rate_limiter
+          --cov=request_limits
+          --cov=auth_events
+          --cov=production_config
           --cov-report=term-missing
           --cov-fail-under=95
 

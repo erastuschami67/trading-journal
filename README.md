@@ -1,8 +1,8 @@
 # Trading Journal
 
 ![CI](https://github.com/erastuschami67/trading-journal/actions/workflows/ci.yml/badge.svg)
-![Coverage](https://img.shields.io/badge/coverage-96.15%25-brightgreen)
-![Tests](https://img.shields.io/badge/tests-231%20passed-brightgreen)
+![Coverage](https://img.shields.io/badge/coverage-96.92%25-brightgreen)
+![Tests](https://img.shields.io/badge/tests-319%20passed-brightgreen)
 ![Python](https://img.shields.io/badge/Python-3.13-blue)
 ![FastAPI](https://img.shields.io/badge/API-FastAPI-009688)
 ![React](https://img.shields.io/badge/frontend-React-61DAFB)
@@ -99,7 +99,16 @@ multipliers are not currently calculated.
 - Database-backed session management.
 - Session token hashing.
 - HTTP-only session cookies.
-- Session expiration.
+- Eight-hour absolute session expiration.
+- Thirty-minute inactivity timeout.
+- Automatic cleanup of expired sessions.
+- Database-backed login and registration rate limiting.
+- Sign out of all devices.
+- HTTP security response headers.
+- Authentication request size and content type validation.
+- Strict authentication field validation.
+- Structured authentication event logging.
+- Explicit production configuration validation.
 - Session restoration after browser refresh.
 - Logout and session revocation.
 - Protected trade and analytics endpoints.
@@ -179,6 +188,11 @@ trading-journal/
 |   |-- test_api_security.py
 |   |-- test_auth.py
 |   |-- test_auth_api.py
+|   |-- test_auth_events.py
+|   |-- test_production_config.py
+|   |-- test_rate_limiter.py
+|   |-- test_rate_limit_api.py
+|   |-- test_request_limits.py
 |   |-- test_calculator.py
 |   |-- test_calculator_api.py
 |   |-- test_claim_legacy_trades.py
@@ -196,6 +210,10 @@ trading-journal/
 |-- api.py
 |-- auth.py
 |-- auth_api.py
+|-- auth_events.py
+|-- production_config.py
+|-- rate_limiter.py
+|-- request_limits.py
 |-- calculator.py
 |-- claim_legacy_trades.py
 |-- database.py
@@ -262,6 +280,10 @@ private trading records.
 | auth.py | Account registration and password verification |
 | auth_api.py | Authentication endpoints and request authorization |
 | sessions.py | Session creation, validation, expiration, and revocation |
+| auth_events.py | Privacy-conscious authentication event logging |
+| rate_limiter.py | Persistent authentication request throttling |
+| request_limits.py | Authentication payload size and content type protection |
+| production_config.py | Environment and HTTPS origin validation |
 | database.py | SQLite storage and trade ownership |
 | trade.py | Trade model and financial calculations |
 | calculator.py | Risk and position size calculations |
@@ -408,7 +430,7 @@ The legacy CLI operates on unassigned trade records.
 
 ## REST API Documentation
 
-FastAPI provides interactive documentation at:
+In development mode, FastAPI provides interactive documentation at:
 
 - Swagger UI: http://127.0.0.1:8000/docs
 - ReDoc: http://127.0.0.1:8000/redoc
@@ -432,6 +454,7 @@ Protected endpoints require a valid authenticated session.
 | POST | /auth/login | Authenticate and create a session |
 | GET | /auth/me | Retrieve the authenticated account |
 | POST | /auth/logout | Revoke the current session |
+| POST | /auth/logout-all | Revoke all sessions for the authenticated account |
 
 ### Trade Management
 
@@ -488,7 +511,14 @@ policy when an Origin header is supplied.
 The React frontend handles these request requirements
 automatically.
 
-Application sessions currently have an eight-hour lifetime.
+Application sessions have an eight-hour absolute lifetime
+and a thirty-minute inactivity timeout.
+
+Successful authenticated requests refresh the inactivity
+timestamp without extending the absolute session lifetime.
+
+Users can revoke either their current session or all
+existing sessions associated with their account.
 
 ## API Usage Examples
 
@@ -667,11 +697,14 @@ Request validation includes:
 | 403 | Forbidden request |
 | 404 | Resource not found |
 | 409 | Resource conflict |
+| 413 | Request body exceeds the configured size limit |
+| 415 | Unsupported request content type |
 | 422 | Invalid request data |
+| 429 | Authentication rate limit exceeded |
 
 ## Automated Testing
 
-The project currently has 231 passing automated Python tests.
+The project currently has 319 passing automated Python tests.
 
 Test coverage areas include:
 
@@ -688,6 +721,13 @@ Test coverage areas include:
 - CSRF and CORS request handling.
 - Cross-account access restrictions.
 - Legacy trade ownership migration.
+- Authentication rate limiting.
+- Session inactivity and absolute expiration.
+- Global session revocation.
+- HTTP security headers.
+- Request size and content type validation.
+- Authentication event logging and privacy.
+- Production configuration enforcement.
 - Regression and edge-case scenarios.
 
 Run the complete test suite:
@@ -724,22 +764,22 @@ python -m pytest tests/test_claim_legacy_trades.py -v
 
 | Metric | Result |
 |--------|--------|
-| Total tests | 231 |
-| Passing tests | 231 |
+| Total tests | 319 |
+| Passing tests | 319 |
 | Failed tests | 0 |
 | Test pass rate | 100% |
 | Frontend production build | Passed |
-| Backend application coverage | 96.15% |
+| Backend application coverage | 96.92% |
 
 ### Test Coverage
 
 Run the complete suite with coverage reporting:
 
 ```bash
-python -m pytest --cov=main --cov=database --cov=analytics --cov=calculator --cov=exporter --cov=trade --cov=api --cov=auth --cov=auth_api --cov=sessions --cov=claim_legacy_trades --cov-report=term-missing --cov-fail-under=95
+python -m pytest --cov=main --cov=database --cov=analytics --cov=calculator --cov=exporter --cov=trade --cov=api --cov=auth --cov=auth_api --cov=sessions --cov=claim_legacy_trades --cov=rate_limiter --cov=request_limits --cov=auth_events --cov=production_config --cov-report=term-missing --cov-fail-under=95
 ```
 
-Coverage measures all 11 backend application modules,
+Coverage measures all 15 backend application modules,
 excluding automated test files.
 
 ### Frontend Production Build
@@ -771,7 +811,7 @@ Continuous integration runs two independent validation jobs:
 - Clean dependency installation.
 - Dependency consistency verification.
 - Automated Python tests.
-- Coverage measurement across all 11 application modules.
+- Coverage measurement across all 15 application modules.
 - Minimum coverage requirement of 95%.
 
 ### Frontend CI
@@ -790,22 +830,79 @@ and manual workflow dispatch.
 
 ## Security and Deployment Status
 
-Authentication and account isolation have been implemented
-and tested in a local development environment.
+The application includes the following security controls:
 
-Production deployment requires additional configuration,
-security hardening, and review.
+- Argon2id password hashing.
+- Hashed server-side session tokens.
+- HTTP-only and SameSite Strict session cookies.
+- Secure cookies outside explicitly enabled local development.
+- Eight-hour absolute session expiration.
+- Thirty-minute inactivity expiration.
+- Individual and global session revocation.
+- Account-specific trade ownership.
+- CSRF protection and explicit CORS configuration.
+- Database-backed authentication rate limiting.
+- HTTP security response headers.
+- Authentication request validation.
+- Structured authentication event logging.
+- Production configuration validation.
 
-Outstanding considerations include:
+### Authentication Rate Limits
+
+Authentication requests are subject to rolling
+fifteen-minute rate limits:
+
+| Scope | Maximum requests |
+|-------|------------------|
+| Login per account identifier | 10 |
+| Login per client IP | 40 |
+| Registration per client IP | 5 |
+
+Rate-limited requests return HTTP 429 with a Retry-After
+header. These application-level controls do not replace
+network-level abuse protection.
+
+### Request Protection
+
+Login and registration requests accept JSON bodies with
+a maximum size of 16 KiB. Unexpected authentication fields
+and passwords exceeding 128 characters are rejected.
+
+Security event logging excludes passwords, session tokens,
+email addresses, usernames, IP addresses, and request bodies.
+
+### Production Configuration
+
+The following environment variables configure production mode:
+
+| Variable | Production value |
+|----------|------------------|
+| TRADING_JOURNAL_ENV | production |
+| TRADING_JOURNAL_LOCAL_DEV | 0 |
+| TRADING_JOURNAL_ORIGIN | Canonical HTTPS application origin |
+
+Production mode rejects invalid origins and insecure local
+development settings.
+
+Swagger UI, ReDoc, and OpenAPI schema endpoints are disabled
+in production mode.
+
+### Remaining Deployment Requirements
+
+The application has undergone local security hardening
+and automated testing, but has not completed a production
+security audit or public deployment.
+
+Remaining considerations include:
 
 - HTTPS and secure reverse proxy configuration.
-- Production origin configuration.
-- Login and registration rate limiting.
+- Trusted proxy and client IP configuration.
+- Frontend Content Security Policy and HSTS.
 - Email ownership verification.
 - Password recovery.
 - Compromised password screening.
-- Security logging and monitoring.
-- Database backup and recovery procedures.
+- Centralized security monitoring and log retention.
+- Automated database backups and recovery verification.
 - Production deployment security review.
 
 Do not expose the local development server to the
@@ -829,6 +926,11 @@ credentials, session tokens, or private configuration.
 - [x] CSV trade history export.
 - [x] User registration and authentication.
 - [x] Session management.
+- [x] Authentication rate limiting.
+- [x] Session security hardening.
+- [x] Security headers and request validation.
+- [x] Authentication event logging.
+- [x] Production configuration validation.
 - [x] Account-specific trade ownership.
 - [x] Historical trade migration.
 - [x] Automated testing and continuous integration.
@@ -843,7 +945,7 @@ credentials, session tokens, or private configuration.
 - [ ] Trading calendar and date filters.
 - [ ] Broker and exchange integration.
 - [ ] Account settings and password recovery.
-- [ ] Authentication security hardening.
+- [ ] Additional production security review.
 - [ ] Automated deployment.
 - [ ] Production hosting.
 
@@ -856,7 +958,7 @@ full-stack trading journal with persistent storage,
 trade management, interactive performance visualization,
 advanced analytics, risk calculations, and CSV exports.
 
-The latest local verification includes 231 passing
+The latest local verification includes 319 passing
 automated Python tests and a successful frontend
 production build.
 

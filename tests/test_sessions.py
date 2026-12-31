@@ -249,3 +249,230 @@ def test_sessions_deleted_with_user(user_id):
     assert remaining_sessions == 0
 
     assert sessions.get_session_user(token) is None
+
+
+# Session security hardening tests
+
+@pytest.fixture
+def session_clock(monkeypatch):
+
+    from types import SimpleNamespace
+
+    clock = [1_800_000_000]
+
+    monkeypatch.setattr(
+        sessions,
+        "time",
+        SimpleNamespace(time=lambda: clock[0])
+    )
+
+    return clock
+
+
+def test_session_activity_refreshes_idle_timeout(
+    user_id, session_clock
+):
+
+    token = sessions.create_session(user_id)
+
+    initial_time = session_clock[0]
+
+    session_clock[0] += 20 * 60
+
+    assert sessions.get_session_user(token) is not None
+
+    session_clock[0] += 20 * 60
+
+    assert sessions.get_session_user(token) is not None
+
+    with closing(database.connect()) as conn:
+
+        last_seen, expires_at = conn.execute("""
+            SELECT last_seen_at, expires_at
+            FROM sessions
+            WHERE token_hash = ?
+        """, (
+            sessions.hash_token(token),
+        )).fetchone()
+
+    assert last_seen == session_clock[0]
+
+    assert expires_at == (
+        initial_time + sessions.SESSION_DURATION
+    )
+
+
+def test_session_expires_at_idle_boundary(
+    user_id, session_clock
+):
+
+    token = sessions.create_session(user_id)
+
+    session_clock[0] += sessions.SESSION_IDLE_TIMEOUT
+
+    assert sessions.get_session_user(token) is None
+
+    with closing(database.connect()) as conn:
+
+        remaining = conn.execute("""
+            SELECT COUNT(*)
+            FROM sessions
+            WHERE token_hash = ?
+        """, (
+            sessions.hash_token(token),
+        )).fetchone()[0]
+
+    assert remaining == 0
+
+
+def test_absolute_expiration_despite_activity(
+    user_id, session_clock
+):
+
+    token = sessions.create_session(user_id)
+
+    start_time = session_clock[0]
+
+    for elapsed in range(
+        15 * 60,
+        sessions.SESSION_DURATION,
+        15 * 60
+    ):
+
+        session_clock[0] = start_time + elapsed
+
+        assert sessions.get_session_user(token) is not None
+
+    session_clock[0] = (
+        start_time + sessions.SESSION_DURATION
+    )
+
+    assert sessions.get_session_user(token) is None
+
+
+def test_purge_inactive_sessions(
+    user_id, session_clock
+):
+
+    inactive_token = sessions.create_session(user_id)
+
+    session_clock[0] += 20 * 60
+
+    active_token = sessions.create_session(user_id)
+
+    session_clock[0] += 10 * 60
+
+    assert sessions.purge_expired_sessions() == 1
+
+    assert sessions.get_session_user(
+        inactive_token
+    ) is None
+
+    assert sessions.get_session_user(
+        active_token
+    ) is not None
+
+
+def test_new_session_removes_inactive_sessions(
+    user_id, session_clock
+):
+
+    old_token = sessions.create_session(user_id)
+
+    session_clock[0] += sessions.SESSION_IDLE_TIMEOUT
+
+    new_token = sessions.create_session(user_id)
+
+    with closing(database.connect()) as conn:
+
+        stored_tokens = conn.execute("""
+            SELECT token_hash
+            FROM sessions
+            WHERE user_id = ?
+        """, (user_id,)).fetchall()
+
+    assert stored_tokens == [
+        (sessions.hash_token(new_token),)
+    ]
+
+    assert sessions.get_session_user(old_token) is None
+
+    assert sessions.get_session_user(new_token) is not None
+
+
+def test_legacy_session_migration(
+    user_id, session_clock
+):
+
+    token = secrets.token_urlsafe(32)
+
+    created_at = session_clock[0] - 10 * 60
+
+    expires_at = created_at + sessions.SESSION_DURATION
+
+    # Recreate the previous sessions schema
+    # using the isolated test database.
+
+    with closing(database.connect()) as conn, conn:
+
+        conn.execute("DROP TABLE sessions")
+
+        conn.execute("""
+            CREATE TABLE sessions (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                user_id INTEGER NOT NULL,
+                token_hash TEXT NOT NULL UNIQUE,
+                created_at INTEGER NOT NULL,
+                expires_at INTEGER NOT NULL,
+                FOREIGN KEY (user_id)
+                    REFERENCES users(id)
+                    ON DELETE CASCADE
+            )
+        """)
+
+        conn.execute("""
+            INSERT INTO sessions (
+                user_id,
+                token_hash,
+                created_at,
+                expires_at
+            )
+            VALUES (?, ?, ?, ?)
+        """, (
+            user_id,
+            sessions.hash_token(token),
+            created_at,
+            expires_at
+        ))
+
+    sessions.initialize_sessions()
+
+    with closing(database.connect()) as conn:
+
+        last_seen = conn.execute("""
+            SELECT last_seen_at
+            FROM sessions
+            WHERE token_hash = ?
+        """, (
+            sessions.hash_token(token),
+        )).fetchone()[0]
+
+    assert last_seen == created_at
+
+    assert sessions.get_session_user(token) is not None
+
+    # Repeated initialization must preserve activity.
+
+    sessions.initialize_sessions()
+
+    with closing(database.connect()) as conn:
+
+        last_seen = conn.execute("""
+            SELECT last_seen_at
+            FROM sessions
+            WHERE token_hash = ?
+        """, (
+            sessions.hash_token(token),
+        )).fetchone()[0]
+
+    assert last_seen == session_clock[0]
