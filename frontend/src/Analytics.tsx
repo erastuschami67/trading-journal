@@ -189,6 +189,31 @@ function PerformanceTable({
   )
 }
 
+function buildDrawdown(equityCurve: number[]) {
+
+  let peak = 0
+
+  const points: {
+    trade: number
+    drawdown: number
+  }[] = []
+
+  for (const [index, equity] of equityCurve.entries()) {
+
+    peak = Math.max(peak, equity)
+
+    points.push({
+      trade: index,
+      drawdown: peak - equity,
+    })
+
+  }
+
+  return points
+
+}
+
+
 export default function Analytics() {
 
   const [data, setData] = useState<Snapshot | null>(null)
@@ -270,18 +295,8 @@ export default function Analytics() {
     (trade) => trade.direction.toUpperCase()
   )
 
-  let peak = 0
-
-  const drawdown = (advanced?.equity_curve ?? []).map(
-    (equity, index) => {
-
-      peak = Math.max(peak, equity)
-
-      return {
-        trade: index,
-        drawdown: peak - equity,
-      }
-    }
+  const drawdown = buildDrawdown(
+    advanced?.equity_curve ?? []
   )
 
   const tradeProfit = orderedTrades.map((trade) => ({
