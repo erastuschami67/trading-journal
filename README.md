@@ -1,7 +1,7 @@
 # Trading Journal
 
 ![CI](https://github.com/erastuschami67/trading-journal/actions/workflows/ci.yml/badge.svg)
-![Coverage](https://img.shields.io/badge/coverage-98.49%25-brightgreen)
+![Coverage](https://img.shields.io/badge/coverage-96.15%25-brightgreen)
 ![Tests](https://img.shields.io/badge/tests-231%20passed-brightgreen)
 ![Python](https://img.shields.io/badge/Python-3.13-blue)
 ![FastAPI](https://img.shields.io/badge/API-FastAPI-009688)
@@ -277,7 +277,7 @@ private trading records.
 ### Prerequisites
 
 - Python 3.13
-- Node.js and npm
+- Node.js 26.15.1 and npm
 - Git
 
 Clone the repository:
@@ -729,18 +729,18 @@ python -m pytest tests/test_claim_legacy_trades.py -v
 | Failed tests | 0 |
 | Test pass rate | 100% |
 | Frontend production build | Passed |
-| Reported test coverage | 98.49% |
+| Backend application coverage | 96.15% |
 
 ### Test Coverage
 
 Run the complete suite with coverage reporting:
 
 ```bash
-python -m pytest --cov=. --cov-report=term-missing --cov-fail-under=95
+python -m pytest --cov=main --cov=database --cov=analytics --cov=calculator --cov=exporter --cov=trade --cov=api --cov=auth --cov=auth_api --cov=sessions --cov=claim_legacy_trades --cov-report=term-missing --cov-fail-under=95
 ```
 
-Coverage includes the files selected by the current
-coverage configuration.
+Coverage measures all 11 backend application modules,
+excluding automated test files.
 
 ### Frontend Production Build
 
@@ -763,8 +763,30 @@ GitHub Actions configuration:
 .github/workflows/ci.yml
 ```
 
-Continuous integration supports automated testing
-and helps detect regressions during development.
+Continuous integration runs two independent validation jobs:
+
+### Backend CI
+
+- Python 3.13 environment.
+- Clean dependency installation.
+- Dependency consistency verification.
+- Automated Python tests.
+- Coverage measurement across all 11 application modules.
+- Minimum coverage requirement of 95%.
+
+### Frontend CI
+
+- Node.js 26.15.1 environment.
+- Reproducible npm installation from package-lock.json.
+- npm dependency caching.
+- ESLint validation.
+- TypeScript compilation.
+- Vite production build.
+
+Both jobs run on Ubuntu GitHub-hosted runners.
+
+The workflow runs on pull requests to main, pushes to main,
+and manual workflow dispatch.
 
 ## Security and Deployment Status
 
