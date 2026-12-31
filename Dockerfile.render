@@ -1,0 +1,81 @@
+# Stage 1: Build the React frontend
+
+FROM node:26.15.1-slim AS frontend-builder
+
+WORKDIR /build/frontend
+
+COPY frontend/package.json frontend/package-lock.json ./
+
+RUN npm ci
+
+COPY frontend/ ./
+
+RUN npm run build
+
+
+# Stage 2: Production application runtime
+
+FROM python:3.13-slim
+
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    PORT=10000 \
+    TRADING_JOURNAL_ENV=production \
+    TRADING_JOURNAL_LOCAL_DEV=0 \
+    TRADING_JOURNAL_DATABASE_PATH=/data/trading_journal.db
+
+WORKDIR /app
+
+
+# Install Python dependencies
+
+COPY requirements.txt .
+
+RUN python -m pip install --no-cache-dir -r requirements.txt \
+    && python -m pip check
+
+
+# Copy backend application source files
+
+COPY analytics.py api.py auth.py auth_api.py auth_events.py \
+     calculator.py claim_legacy_trades.py database.py exporter.py \
+     main.py production_config.py rate_limiter.py request_limits.py \
+     sessions.py trade.py cloud_app.py \
+     postgres_database.py postgres_schema.py postgres_trades.py \
+     postgres_users.py postgres_sessions.py postgres_rate_limiter.py ./
+
+
+# Copy the compiled frontend
+
+COPY --from=frontend-builder \
+    /build/frontend/dist/ \
+    /app/frontend/dist/
+
+
+# Create a non-root runtime user
+
+RUN groupadd --gid 10001 app \
+    && useradd --uid 10001 --gid 10001 --no-create-home app \
+    && mkdir -p /data \
+    && chown 10001:10001 /data
+
+
+# Run with restricted privileges
+
+USER 10001:10001
+
+
+# Render web service port
+
+EXPOSE 10000
+
+
+# Application health check
+
+HEALTHCHECK --interval=30s --timeout=5s --start-period=30s --retries=3 \
+    CMD ["python", "-c", "import os, urllib.request; urllib.request.urlopen('http://127.0.0.1:' + os.getenv('PORT', '10000') + '/api/health', timeout=3).close()"]
+
+
+# Start the combined frontend and backend gateway
+
+CMD ["sh", "-c", "exec python -m uvicorn cloud_app:create_cloud_app --factory --host 0.0.0.0 --port \"$PORT\" --workers 1 --no-proxy-headers --limit-concurrency 8 --timeout-keep-alive 2"]

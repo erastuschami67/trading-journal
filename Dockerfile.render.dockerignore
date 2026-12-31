@@ -1,0 +1,71 @@
+# Exclude everything by default
+
+**
+
+# Production Docker configuration
+
+!Dockerfile.render
+!requirements.txt
+
+# Backend application files
+
+!analytics.py
+!api.py
+!auth.py
+!auth_api.py
+!auth_events.py
+!calculator.py
+!claim_legacy_trades.py
+!database.py
+!exporter.py
+!main.py
+!production_config.py
+!rate_limiter.py
+!request_limits.py
+!sessions.py
+!trade.py
+!cloud_app.py
+
+# PostgreSQL modules
+
+!postgres_database.py
+!postgres_schema.py
+!postgres_trades.py
+!postgres_users.py
+!postgres_sessions.py
+!postgres_rate_limiter.py
+
+# Allow only required frontend files
+
+!frontend/
+
+frontend/**
+
+!frontend/package.json
+!frontend/package-lock.json
+!frontend/index.html
+!frontend/tsconfig*.json
+!frontend/vite.config.ts
+!frontend/eslint.config.js
+
+!frontend/src/
+!frontend/src/**
+
+!frontend/public/
+!frontend/public/**
+
+# Exclude sensitive and generated files
+
+**/.env
+**/.env.*
+**/*.db
+**/*.db-*
+**/*.sqlite*
+**/*.pem
+**/*.key
+**/*.p12
+**/*.pfx
+**/__pycache__
+**/*.pyc
+**/node_modules
+**/.git
