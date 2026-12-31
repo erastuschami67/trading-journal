@@ -88,3 +88,30 @@ jobs:
 
       - name: Build frontend
         run: npm run build
+
+
+  container:
+
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+
+      - name: Checkout repository
+        uses: actions/checkout@v5
+
+      - name: Set up Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: '3.13'
+
+      - name: Verify Docker environment
+        run: |
+          docker version
+          docker compose version
+
+      - name: Validate Docker Compose configuration
+        run: docker compose config --quiet
+
+      - name: Build and test containerized application
+        run: python scripts/docker_smoke.py

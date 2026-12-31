@@ -1,11 +1,15 @@
+import os
 import sqlite3
 
 from pathlib import Path
 from contextlib import closing
 
 
-DATABASE_NAME = Path(__file__).with_name(
-    "trading_journal.db"
+DATABASE_NAME = Path(
+    os.getenv(
+        "TRADING_JOURNAL_DATABASE_PATH",
+        str(Path(__file__).with_name("trading_journal.db"))
+    )
 )
 
 
