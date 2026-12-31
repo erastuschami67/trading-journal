@@ -1,0 +1,21 @@
+# Exclude everything by default
+**
+
+# Allow required backend application files
+!Dockerfile
+!requirements.txt
+!analytics.py
+!api.py
+!auth.py
+!auth_api.py
+!auth_events.py
+!calculator.py
+!claim_legacy_trades.py
+!database.py
+!exporter.py
+!main.py
+!production_config.py
+!rate_limiter.py
+!request_limits.py
+!sessions.py
+!trade.py

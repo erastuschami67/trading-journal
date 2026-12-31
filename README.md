@@ -2,7 +2,7 @@
 
 ![CI](https://github.com/erastuschami67/trading-journal/actions/workflows/ci.yml/badge.svg)
 ![Coverage](https://img.shields.io/badge/coverage-96.92%25-brightgreen)
-![Tests](https://img.shields.io/badge/tests-319%20passed-brightgreen)
+![Tests](https://img.shields.io/badge/tests-321%20passed-brightgreen)
 ![Python](https://img.shields.io/badge/Python-3.13-blue)
 ![FastAPI](https://img.shields.io/badge/API-FastAPI-009688)
 ![React](https://img.shields.io/badge/frontend-React-61DAFB)
@@ -152,6 +152,9 @@ multipliers are not currently calculated.
 | Pytest-cov | Test coverage reporting |
 | Git | Version control |
 | GitHub Actions | Continuous integration |
+| Docker | Containerization |
+| Docker Compose | Multi-container orchestration |
+| Nginx | Frontend hosting and reverse proxy |
 
 Backend dependency versions are pinned in `requirements.txt`.
 
@@ -167,7 +170,17 @@ trading-journal/
 |   `-- workflows/
 |       `-- ci.yml
 |
+|-- Dockerfile
+|-- .dockerignore
+|-- compose.yaml
+|
+|-- scripts/
+|   `-- docker_smoke.py
+|
 |-- frontend/
+|   |-- Dockerfile
+|   |-- .dockerignore
+|   |-- nginx.conf
 |   |-- src/
 |   |   |-- App.tsx
 |   |   |-- AuthPage.tsx
@@ -198,6 +211,7 @@ trading-journal/
 |   |-- test_claim_legacy_trades.py
 |   |-- test_csv_download.py
 |   |-- test_database.py
+|   |-- test_database_configuration.py
 |   |-- test_export_api.py
 |   |-- test_exporter.py
 |   |-- test_main.py
@@ -427,6 +441,121 @@ Available operations:
 ```
 
 The legacy CLI operates on unassigned trade records.
+
+## Running with Docker
+
+The application supports containerized local development
+using Docker Compose.
+
+### Architecture
+
+Browser -> React and Nginx -> FastAPI -> SQLite volume
+
+### Prerequisites
+
+- Docker Engine or Docker Desktop.
+- Docker Compose.
+- WSL 2 and virtualization for the Windows WSL backend.
+
+### Build and Start
+
+From the repository root:
+
+~~~bash
+docker compose up -d --build --wait
+~~~
+
+Open http://127.0.0.1:5173 in your browser.
+
+Stop any existing Vite server using port 5173 before starting.
+
+### Container Status
+
+~~~bash
+docker compose ps
+~~~
+
+The API health endpoint is available at:
+
+http://127.0.0.1:5173/api/health
+
+### Persistent Database
+
+The containerized SQLite database is stored at:
+
+    /data/trading_journal.db
+
+The database is maintained in the named volume:
+
+    trading-journal_journal_data
+
+The database path is configurable through
+TRADING_JOURNAL_DATABASE_PATH.
+
+Docker storage is separate from the original Windows database.
+
+To stop and restart the containers without deleting data:
+
+~~~bash
+docker compose down
+docker compose up -d --wait
+~~~
+
+Do not remove the database volume unless data deletion
+is intentional. Persistent volumes are not backups.
+
+### Container Logs
+
+~~~bash
+docker compose logs backend
+docker compose logs frontend
+~~~
+
+### Container Security
+
+- Non-root backend and frontend containers.
+- Backend port is not published to the host.
+- Frontend is bound to localhost.
+- Linux capabilities are dropped.
+- Privilege escalation is restricted.
+- Frontend security headers and CSP.
+- Restricted Docker build contexts.
+- Explicit trusted reverse proxy configuration.
+
+This configuration is intended for local development.
+Production HTTPS, HSTS, proxy configuration, and
+infrastructure security remain deployment requirements.
+
+### Docker Integration Testing
+
+Stop the regular stack without deleting its volume.
+
+~~~bash
+docker compose down
+python scripts/docker_smoke.py
+~~~
+
+The smoke-test script creates an isolated Docker project
+and verifies:
+
+- Container builds and health checks.
+- Frontend security headers.
+- Reverse proxy connectivity.
+- Non-root container execution.
+- Authentication and access restrictions.
+- Trade management and analytics.
+- CSV export.
+- Persistent database storage.
+- Session revocation.
+- Authentication event logging.
+
+The script removes only its disposable testing environment.
+
+Restart the regular application:
+
+~~~bash
+docker compose up -d --wait
+~~~
 
 ## REST API Documentation
 
@@ -704,7 +833,7 @@ Request validation includes:
 
 ## Automated Testing
 
-The project currently has 319 passing automated Python tests.
+The project currently has 321 passing automated Python tests.
 
 Test coverage areas include:
 
@@ -764,8 +893,8 @@ python -m pytest tests/test_claim_legacy_trades.py -v
 
 | Metric | Result |
 |--------|--------|
-| Total tests | 319 |
-| Passing tests | 319 |
+| Total tests | 321 |
+| Passing tests | 321 |
 | Failed tests | 0 |
 | Test pass rate | 100% |
 | Frontend production build | Passed |
@@ -803,7 +932,7 @@ GitHub Actions configuration:
 .github/workflows/ci.yml
 ```
 
-Continuous integration runs two independent validation jobs:
+Continuous integration runs three independent validation jobs:
 
 ### Backend CI
 
@@ -823,7 +952,16 @@ Continuous integration runs two independent validation jobs:
 - TypeScript compilation.
 - Vite production build.
 
-Both jobs run on Ubuntu GitHub-hosted runners.
+### Docker Integration CI
+
+- Docker environment verification.
+- Docker Compose configuration validation.
+- Backend and frontend image builds.
+- Containerized integration testing.
+- Database persistence verification.
+- Container security verification.
+
+All three jobs run on Ubuntu GitHub-hosted runners.
 
 The workflow runs on pull requests to main, pushes to main,
 and manual workflow dispatch.
@@ -897,7 +1035,7 @@ Remaining considerations include:
 
 - HTTPS and secure reverse proxy configuration.
 - Trusted proxy and client IP configuration.
-- Frontend Content Security Policy and HSTS.
+- Production frontend CSP validation and HSTS.
 - Email ownership verification.
 - Password recovery.
 - Compromised password screening.
@@ -934,6 +1072,11 @@ credentials, session tokens, or private configuration.
 - [x] Account-specific trade ownership.
 - [x] Historical trade migration.
 - [x] Automated testing and continuous integration.
+- [x] Backend and frontend Docker containerization.
+- [x] Nginx reverse proxy.
+- [x] Docker Compose orchestration.
+- [x] Persistent Docker database storage.
+- [x] Docker integration testing.
 
 ### Planned
 
@@ -958,9 +1101,10 @@ full-stack trading journal with persistent storage,
 trade management, interactive performance visualization,
 advanced analytics, risk calculations, and CSV exports.
 
-The latest local verification includes 319 passing
-automated Python tests and a successful frontend
-production build.
+The latest local verification includes 321 passing
+automated Python tests, a successful frontend
+production build, and a functional Docker Compose
+environment with verified database persistence.
 
 ## Disclaimer
 
