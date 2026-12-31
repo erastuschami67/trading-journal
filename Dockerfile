@@ -17,7 +17,9 @@ RUN python -m pip install --no-cache-dir -r requirements.txt \
 COPY analytics.py api.py auth.py auth_api.py auth_events.py \
      calculator.py claim_legacy_trades.py database.py exporter.py \
      main.py production_config.py rate_limiter.py request_limits.py \
-     sessions.py trade.py ./
+     sessions.py trade.py \
+     postgres_database.py postgres_schema.py postgres_trades.py \
+     postgres_users.py postgres_sessions.py postgres_rate_limiter.py ./
 
 # Create a non-root application user
 RUN groupadd --gid 10001 app \

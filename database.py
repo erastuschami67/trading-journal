@@ -4,6 +4,10 @@ import sqlite3
 from pathlib import Path
 from contextlib import closing
 
+import postgres_database
+import postgres_schema
+import postgres_trades
+
 
 DATABASE_NAME = Path(
     os.getenv(
@@ -32,6 +36,13 @@ TRADE_COLUMNS = """
 
 def connect():
 
+    if postgres_database.postgres_enabled():
+
+        raise postgres_database.DatabaseConfigurationError(
+            "SQLite connection is unavailable when "
+            "PostgreSQL is enabled."
+        )
+
     connection = sqlite3.connect(DATABASE_NAME)
 
     connection.execute("PRAGMA foreign_keys = ON")
@@ -42,6 +53,12 @@ def connect():
 # Database initialization and migration
 
 def initialize_database():
+
+    if postgres_database.postgres_enabled():
+
+        postgres_schema.initialize_postgres_schema()
+
+        return
 
     with closing(connect()) as connection, connection:
 
@@ -122,6 +139,14 @@ def save_trade(
     user_id=None
 ):
 
+    if postgres_database.postgres_enabled():
+
+        return postgres_trades.save_trade(
+            trade,
+            exit_price,
+            user_id
+        )
+
     with closing(connect()) as connection, connection:
 
         connection.execute("""
@@ -156,6 +181,10 @@ def save_trade(
 
 def get_trades(user_id=None):
 
+    if postgres_database.postgres_enabled():
+
+        return postgres_trades.get_trades(user_id)
+
     with closing(connect()) as connection:
 
         connection.row_factory = sqlite3.Row
@@ -175,6 +204,10 @@ def get_trades(user_id=None):
 
 def get_trade_profits(user_id=None):
 
+    if postgres_database.postgres_enabled():
+
+        return postgres_trades.get_trade_profits(user_id)
+
     with closing(connect()) as connection:
 
         rows = connection.execute("""
@@ -193,6 +226,13 @@ def delete_trade(
     trade_id,
     user_id=None
 ):
+
+    if postgres_database.postgres_enabled():
+
+        return postgres_trades.delete_trade(
+            trade_id,
+            user_id
+        )
 
     with closing(connect()) as connection, connection:
 
@@ -223,6 +263,22 @@ def update_trade(
     risk_reward,
     user_id=None
 ):
+
+    if postgres_database.postgres_enabled():
+
+        return postgres_trades.update_trade(
+            trade_id=trade_id,
+            symbol=symbol,
+            direction=direction,
+            entry=entry,
+            stop_loss=stop_loss,
+            take_profit=take_profit,
+            quantity=quantity,
+            exit_price=exit_price,
+            profit_loss=profit_loss,
+            risk_reward=risk_reward,
+            user_id=user_id,
+        )
 
     with closing(connect()) as connection, connection:
 
@@ -263,6 +319,13 @@ def search_trades(
     user_id=None
 ):
 
+    if postgres_database.postgres_enabled():
+
+        return postgres_trades.search_trades(
+            symbol,
+            user_id
+        )
+
     with closing(connect()) as connection:
 
         connection.row_factory = sqlite3.Row
@@ -288,6 +351,13 @@ def get_trade_by_id(
     trade_id,
     user_id=None
 ):
+
+    if postgres_database.postgres_enabled():
+
+        return postgres_trades.get_trade_by_id(
+            trade_id,
+            user_id
+        )
 
     with closing(connect()) as connection:
 

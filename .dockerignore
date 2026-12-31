@@ -19,3 +19,9 @@
 !request_limits.py
 !sessions.py
 !trade.py
+!postgres_database.py
+!postgres_schema.py
+!postgres_trades.py
+!postgres_users.py
+!postgres_sessions.py
+!postgres_rate_limiter.py
