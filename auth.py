@@ -15,7 +15,11 @@ from email_validator import (
     EmailNotValidError,
 )
 
+from psycopg.errors import UniqueViolation
+
 import database
+import postgres_database
+import postgres_users
 
 
 # Password hashing configuration
@@ -167,6 +171,20 @@ def register_user(
 
     try:
 
+        # PostgreSQL registration
+
+        if postgres_database.postgres_enabled():
+
+            user = postgres_users.create_user(
+                username,
+                email,
+                password_hash
+            )
+
+            return public_user(user)
+
+        # SQLite registration
+
         with closing(database.connect()) as conn, conn:
 
             conn.row_factory = sqlite3.Row
@@ -194,7 +212,10 @@ def register_user(
 
             return public_user(user)
 
-    except sqlite3.IntegrityError as error:
+    except (
+        sqlite3.IntegrityError,
+        UniqueViolation,
+    ) as error:
 
         raise UserAlreadyExists(
             "Unable to register with these account details."
@@ -204,6 +225,18 @@ def register_user(
 # Retrieve a user by ID
 
 def get_user_by_id(user_id: int):
+
+    if postgres_database.postgres_enabled():
+
+        user = postgres_users.get_user_by_id(
+            user_id
+        )
+
+        if user is None:
+
+            return None
+
+        return public_user(user)
 
     with closing(database.connect()) as conn:
 
@@ -228,6 +261,53 @@ def get_user_by_id(user_id: int):
         return public_user(user)
 
 
+# Authenticate using PostgreSQL storage
+
+def authenticate_postgres_user(
+    username: str,
+    password: str
+):
+
+    user = postgres_users.get_user_by_username(
+        username
+    )
+
+    # Reduce timing differences for unknown accounts.
+
+    stored_hash = (
+        user["password_hash"]
+        if user is not None
+        else DUMMY_HASH
+    )
+
+    valid_password = verify_password(
+        password,
+        stored_hash
+    )
+
+    if user is None or not valid_password:
+
+        return None
+
+    # Upgrade outdated password hashes safely.
+
+    if password_hasher.check_needs_rehash(
+        stored_hash
+    ):
+
+        updated_hash = password_hasher.hash(
+            password
+        )
+
+        postgres_users.update_password_hash(
+            user["id"],
+            stored_hash,
+            updated_hash
+        )
+
+    return public_user(user)
+
+
 # Authenticate using username and password
 
 def authenticate_user(
@@ -246,6 +326,17 @@ def authenticate_user(
     if len(password) > 128:
 
         return None
+
+    # PostgreSQL authentication
+
+    if postgres_database.postgres_enabled():
+
+        return authenticate_postgres_user(
+            username,
+            password
+        )
+
+    # SQLite authentication
 
     with closing(database.connect()) as conn:
 

@@ -5,6 +5,9 @@ import time
 from contextlib import closing
 
 import database
+import postgres_database
+import postgres_schema
+import postgres_rate_limiter
 
 
 # Rate limiting configuration
@@ -21,6 +24,12 @@ REGISTER_IP_LIMIT = 5
 # Initialize the rate limiting database table
 
 def initialize_rate_limits():
+
+    if postgres_database.postgres_enabled():
+
+        postgres_schema.initialize_postgres_schema()
+
+        return
 
     with closing(database.connect()) as conn, conn:
 
@@ -89,6 +98,18 @@ def consume_attempts(
     *,
     now: int | None = None,
 ) -> int | None:
+
+    # PostgreSQL rate limiting
+
+    if postgres_database.postgres_enabled():
+
+        return postgres_rate_limiter.consume_attempts(
+            buckets,
+            window_seconds=WINDOW_SECONDS,
+            now=now,
+        )
+
+    # SQLite rate limiting
 
     with closing(database.connect()) as conn:
 

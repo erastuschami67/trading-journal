@@ -1,12 +1,15 @@
 import hashlib
 import re
 import secrets
-import time
 import sqlite3
+import time
 
 from contextlib import closing
 
 import database
+import postgres_database
+import postgres_schema
+import postgres_sessions
 
 
 # Session configuration
@@ -21,6 +24,12 @@ SESSION_COOKIE_NAME = "trading_journal_session"
 # Create and migrate the sessions table
 
 def initialize_sessions():
+
+    if postgres_database.postgres_enabled():
+
+        postgres_schema.initialize_postgres_schema()
+
+        return
 
     with closing(database.connect()) as conn, conn:
 
@@ -112,6 +121,24 @@ def create_session(user_id: int) -> str:
 
     token_hash = hash_token(token)
 
+    # PostgreSQL session storage
+
+    if postgres_database.postgres_enabled():
+
+        created_at = int(time.time())
+
+        postgres_sessions.create_session(
+            user_id=user_id,
+            token_hash=token_hash,
+            created_at=created_at,
+            expires_at=created_at + SESSION_DURATION,
+            idle_cutoff=created_at - SESSION_IDLE_TIMEOUT,
+        )
+
+        return token
+
+    # SQLite session storage
+
     with closing(database.connect()) as conn, conn:
 
         conn.execute("BEGIN IMMEDIATE")
@@ -162,6 +189,20 @@ def get_session_user(token):
         return None
 
     token_hash = hash_token(token)
+
+    # PostgreSQL session retrieval
+
+    if postgres_database.postgres_enabled():
+
+        current_time = int(time.time())
+
+        return postgres_sessions.get_session_user(
+            token_hash=token_hash,
+            current_time=current_time,
+            idle_cutoff=current_time - SESSION_IDLE_TIMEOUT,
+        )
+
+    # SQLite session retrieval
 
     with closing(database.connect()) as conn, conn:
 
@@ -219,7 +260,7 @@ def get_session_user(token):
             WHERE token_hash = ?
         """, (
             current_time,
-            token_hash
+            token_hash,
         ))
 
         return dict(user)
@@ -234,6 +275,12 @@ def delete_session(token) -> bool:
         return False
 
     token_hash = hash_token(token)
+
+    if postgres_database.postgres_enabled():
+
+        return postgres_sessions.delete_session(
+            token_hash
+        )
 
     with closing(database.connect()) as conn, conn:
 
@@ -251,6 +298,12 @@ def delete_session(token) -> bool:
 
 def revoke_user_sessions(user_id: int) -> int:
 
+    if postgres_database.postgres_enabled():
+
+        return postgres_sessions.revoke_user_sessions(
+            user_id
+        )
+
     with closing(database.connect()) as conn, conn:
 
         cursor = conn.execute("""
@@ -266,6 +319,15 @@ def revoke_user_sessions(user_id: int) -> int:
 # Remove expired and inactive sessions
 
 def purge_expired_sessions() -> int:
+
+    if postgres_database.postgres_enabled():
+
+        current_time = int(time.time())
+
+        return postgres_sessions.purge_expired_sessions(
+            current_time=current_time,
+            idle_cutoff=current_time - SESSION_IDLE_TIMEOUT,
+        )
 
     with closing(database.connect()) as conn, conn:
 

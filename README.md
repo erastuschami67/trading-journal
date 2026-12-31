@@ -1,13 +1,14 @@
 # Trading Journal
 
 ![CI](https://github.com/erastuschami67/trading-journal/actions/workflows/ci.yml/badge.svg)
-![Coverage](https://img.shields.io/badge/coverage-96.92%25-brightgreen)
-![Tests](https://img.shields.io/badge/tests-321%20passed-brightgreen)
+![Coverage](https://img.shields.io/badge/coverage-96.18%25-brightgreen)
+![Tests](https://img.shields.io/badge/tests-366%20passed-brightgreen)
 ![Python](https://img.shields.io/badge/Python-3.13-blue)
 ![FastAPI](https://img.shields.io/badge/API-FastAPI-009688)
 ![React](https://img.shields.io/badge/frontend-React-61DAFB)
 ![TypeScript](https://img.shields.io/badge/TypeScript-blue)
 ![SQLite](https://img.shields.io/badge/database-SQLite-blue)
+![PostgreSQL](https://img.shields.io/badge/database-PostgreSQL-4169E1)
 ![Pytest](https://img.shields.io/badge/testing-Pytest-orange)
 
 ## Overview
@@ -17,7 +18,7 @@ and performance analytics application designed to help traders
 record, manage, evaluate, and analyze their trading activities.
 
 The application combines a React and TypeScript frontend,
-a FastAPI REST API, persistent SQLite storage, and a legacy
+a FastAPI REST API, SQLite and PostgreSQL storage, and a legacy
 Python command-line interface.
 
 It supports user authentication, account-specific trade management,
@@ -139,7 +140,10 @@ multipliers are not currently calculated.
 | FastAPI | REST API framework |
 | Uvicorn | ASGI application server |
 | Pydantic | Request validation |
-| SQLite | Persistent database storage |
+| SQLite | Local persistent database storage |
+| PostgreSQL | Relational database storage |
+| Psycopg | PostgreSQL database driver |
+| Certifi | Trusted TLS certificate bundle |
 | Argon2-cffi | Password hashing |
 | Email-validator | Email address validation |
 | React | Frontend framework |
@@ -212,6 +216,11 @@ trading-journal/
 |   |-- test_csv_download.py
 |   |-- test_database.py
 |   |-- test_database_configuration.py
+|   |-- test_postgres_api.py
+|   |-- test_postgres_rate_limiter.py
+|   |-- test_postgres_sessions.py
+|   |-- test_postgres_trades.py
+|   |-- test_postgres_users.py
 |   |-- test_export_api.py
 |   |-- test_exporter.py
 |   |-- test_main.py
@@ -231,6 +240,12 @@ trading-journal/
 |-- calculator.py
 |-- claim_legacy_trades.py
 |-- database.py
+|-- postgres_database.py
+|-- postgres_schema.py
+|-- postgres_trades.py
+|-- postgres_users.py
+|-- postgres_sessions.py
+|-- postgres_rate_limiter.py
 |-- exporter.py
 |-- main.py
 |-- sessions.py
@@ -265,7 +280,7 @@ React + TypeScript Frontend
            |
       Persistence Layer
            |
-         SQLite
+   SQLite / PostgreSQL
            |
    +-------+-------+
    |       |       |
@@ -298,7 +313,13 @@ private trading records.
 | rate_limiter.py | Persistent authentication request throttling |
 | request_limits.py | Authentication payload size and content type protection |
 | production_config.py | Environment and HTTPS origin validation |
-| database.py | SQLite storage and trade ownership |
+| database.py | Dual-database routing and trade ownership |
+| postgres_database.py | Secure PostgreSQL connection management |
+| postgres_schema.py | PostgreSQL schema and index initialization |
+| postgres_trades.py | PostgreSQL trade storage and retrieval |
+| postgres_users.py | PostgreSQL user account storage |
+| postgres_sessions.py | PostgreSQL session management |
+| postgres_rate_limiter.py | Atomic PostgreSQL authentication throttling |
 | trade.py | Trade model and financial calculations |
 | calculator.py | Risk and position size calculations |
 | analytics.py | Trading performance statistics |
@@ -556,6 +577,72 @@ Restart the regular application:
 ~~~bash
 docker compose up -d --wait
 ~~~
+
+## PostgreSQL Database Support
+
+The application supports SQLite and PostgreSQL.
+
+SQLite remains the default for local development and the
+existing Docker Compose environment.
+
+PostgreSQL is selected when the application environment variable
+`TRADING_JOURNAL_DATABASE_URL` is configured.
+
+### PostgreSQL Features
+
+- Idempotent database schema initialization.
+- Case-insensitive account uniqueness.
+- Account-scoped trade operations.
+- Persistent authentication sessions.
+- Atomic authentication rate limiting.
+- PostgreSQL advisory transaction locks.
+- TLS certificate and hostname verification.
+- SCRAM channel binding for remote connections.
+- Certificate verification using Certifi.
+
+### Local PostgreSQL Integration Testing
+
+Start a disposable PostgreSQL 17 test container:
+
+~~~powershell
+docker run --rm -d --name trading-journal-postgres-test -e POSTGRES_USER=journal_test -e POSTGRES_PASSWORD=local_test_only_password -e POSTGRES_DB=journal_test -p 127.0.0.1:55432:5432 postgres:17
+~~~
+
+Configure the test environment:
+
+~~~powershell
+$env:TRADING_JOURNAL_TEST_POSTGRES_URL="postgresql://journal_test:local_test_only_password@127.0.0.1:55432/journal_test?sslmode=disable"
+~~~
+
+Run the complete test suite:
+
+~~~powershell
+python -m pytest -v
+~~~
+
+The PostgreSQL tests use a dedicated local test database.
+They are skipped if the PostgreSQL test URL is not configured.
+
+The local test credentials are not intended for production.
+
+### Cloud Database Configuration
+
+The application has been tested with a secure Neon PostgreSQL
+connection.
+
+For cloud deployment, configure the database connection URL
+through the hosting provider's secret environment variables.
+
+Never commit database URLs, passwords, or private database
+files to version control.
+
+Remote PostgreSQL connections require TLS certificate verification
+and channel binding.
+
+Existing SQLite data is not automatically migrated to PostgreSQL.
+
+Public application hosting and production security verification
+remain separate deployment milestones.
 
 ## REST API Documentation
 
@@ -833,7 +920,7 @@ Request validation includes:
 
 ## Automated Testing
 
-The project currently has 321 passing automated Python tests.
+The project currently has 366 passing automated Python tests.
 
 Test coverage areas include:
 
@@ -893,22 +980,22 @@ python -m pytest tests/test_claim_legacy_trades.py -v
 
 | Metric | Result |
 |--------|--------|
-| Total tests | 321 |
-| Passing tests | 321 |
+| Total tests | 366 |
+| Passing tests | 366 |
 | Failed tests | 0 |
 | Test pass rate | 100% |
 | Frontend production build | Passed |
-| Backend application coverage | 96.92% |
+| Backend application coverage | 96.18% |
 
 ### Test Coverage
 
 Run the complete suite with coverage reporting:
 
 ```bash
-python -m pytest --cov=main --cov=database --cov=analytics --cov=calculator --cov=exporter --cov=trade --cov=api --cov=auth --cov=auth_api --cov=sessions --cov=claim_legacy_trades --cov=rate_limiter --cov=request_limits --cov=auth_events --cov=production_config --cov-report=term-missing --cov-fail-under=95
+python -m pytest --cov=main --cov=database --cov=analytics --cov=calculator --cov=exporter --cov=trade --cov=api --cov=auth --cov=auth_api --cov=sessions --cov=claim_legacy_trades --cov=rate_limiter --cov=request_limits --cov=auth_events --cov=production_config --cov=postgres_database --cov=postgres_schema --cov=postgres_trades --cov=postgres_users --cov=postgres_sessions --cov=postgres_rate_limiter --cov-report=term-missing --cov-fail-under=95
 ```
 
-Coverage measures all 15 backend application modules,
+Coverage measures all 21 backend application modules,
 excluding automated test files.
 
 ### Frontend Production Build
@@ -940,7 +1027,8 @@ Continuous integration runs three independent validation jobs:
 - Clean dependency installation.
 - Dependency consistency verification.
 - Automated Python tests.
-- Coverage measurement across all 15 application modules.
+- PostgreSQL 17 service for isolated integration testing.
+- Coverage measurement across all 21 application modules.
 - Minimum coverage requirement of 95%.
 
 ### Frontend CI
@@ -1055,6 +1143,10 @@ credentials, session tokens, or private configuration.
 
 - [x] Command-line trading journal.
 - [x] SQLite persistence.
+- [x] PostgreSQL database integration.
+- [x] Secure cloud database connectivity.
+- [x] Dual-database application support.
+- [x] PostgreSQL integration and end-to-end testing.
 - [x] REST API.
 - [x] Web-based trading dashboard.
 - [x] Trade management interface.
@@ -1101,7 +1193,7 @@ full-stack trading journal with persistent storage,
 trade management, interactive performance visualization,
 advanced analytics, risk calculations, and CSV exports.
 
-The latest local verification includes 321 passing
+The latest local verification includes 366 passing
 automated Python tests, a successful frontend
 production build, and a functional Docker Compose
 environment with verified database persistence.
