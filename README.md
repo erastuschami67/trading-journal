@@ -11,6 +11,20 @@
 ![PostgreSQL](https://img.shields.io/badge/database-PostgreSQL-4169E1)
 ![Pytest](https://img.shields.io/badge/testing-Pytest-orange)
 
+## Live Demo
+
+[Open Trading Journal](https://trading-journal-nat3.onrender.com/)
+
+The application is publicly hosted on Render with
+persistent Neon PostgreSQL database storage.
+
+This deployment is a portfolio demonstration.
+Use fictional trading data while production security
+review remains ongoing.
+
+The free hosting instance may require time to start
+after periods of inactivity.
+
 ## Overview
 
 Trading Journal is a full-stack trade management, risk calculation,
@@ -648,8 +662,7 @@ and channel binding.
 
 Existing SQLite data is not automatically migrated to PostgreSQL.
 
-Public application hosting and production security verification
-remain separate deployment milestones.
+Public application hosting and database restart persistence have been verified. Further production security review remains planned.
 
 ## Render Cloud Deployment
 
@@ -778,11 +791,32 @@ but is not queried on every health check.
 - Forwarded proxy headers are not trusted.
 - Users behind a shared hosting proxy may share IP-based rate limits.
 - Hosting resource usage and proxy behavior require verification.
-- Live HTTPS, authentication, and database persistence require testing.
+- Live resource consumption, session cookie verification, and additional security testing remain necessary.
 - Production security review, monitoring, and backup verification remain necessary.
 
-The deployment image has passed local smoke testing.
-Public hosting and live production verification remain pending.
+The deployment image has passed local smoke testing
+and been successfully deployed to Render.
+
+### Live Deployment Verification
+
+| Validation | Result |
+|------------|--------|
+| Public HTTPS accessibility | Passed |
+| Application health endpoint | Passed |
+| Registration and authentication | Passed |
+| Trade creation and retrieval | Passed |
+| Dashboard analytics | Passed |
+| PostgreSQL persistence across service restarts | Passed |
+| Production HTTP security headers | Passed |
+| Unauthenticated trade access protection | Passed |
+| Production API documentation disabled | Passed |
+
+The demo is available at:
+
+https://trading-journal-nat3.onrender.com/
+
+These checks do not constitute a comprehensive
+production security audit.
 
 ## REST API Documentation
 
@@ -1276,15 +1310,16 @@ in production mode.
 
 ### Remaining Deployment Requirements
 
-The application has undergone local security hardening
-and automated testing, but has not completed a production
-security audit or public deployment.
+The application has undergone local security hardening,
+automated testing, and initial public deployment verification.
+A comprehensive production security audit remains pending.
 
 Remaining considerations include:
 
-- HTTPS and secure reverse proxy configuration.
+- Continued HTTPS and reverse proxy security verification.
 - Trusted proxy and client IP configuration.
-- Production frontend CSP validation and HSTS.
+- Continued frontend CSP and HSTS verification.
+- Live session cookie security verification.
 - Email ownership verification.
 - Password recovery.
 - Compromised password screening.
@@ -1336,6 +1371,10 @@ credentials, session tokens, or private configuration.
 - [x] Password operation concurrency protection.
 - [x] Automated Render container smoke tests.
 - [x] Render container CI configuration.
+- [x] Public demo hosting on Render.
+- [x] Neon PostgreSQL cloud database deployment.
+- [x] Live HTTPS and API verification.
+- [x] Database persistence across service restarts.
 
 ### Planned
 
@@ -1349,12 +1388,12 @@ credentials, session tokens, or private configuration.
 - [ ] Account settings and password recovery.
 - [ ] Additional production security review.
 - [ ] Automated deployment.
-- [ ] Production hosting on Render.
-- [ ] Live HTTPS and PostgreSQL deployment verification.
+- [ ] Production-grade hosting and operational readiness.
+- [ ] Additional live security testing.
 
 ## Project Status
 
-Active development.
+Active development with a publicly accessible portfolio demo.
 
 The current application provides an authenticated
 full-stack trading journal with persistent storage,
