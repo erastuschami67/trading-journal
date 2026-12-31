@@ -84,6 +84,7 @@ jobs:
           --cov=postgres_users
           --cov=postgres_sessions
           --cov=postgres_rate_limiter
+          --cov=cloud_app
           --cov-report=term-missing
           --cov-fail-under=95
 
@@ -144,3 +145,25 @@ jobs:
 
       - name: Build and test containerized application
         run: python scripts/docker_smoke.py
+
+
+  render-container:
+
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    steps:
+
+      - name: Checkout repository
+        uses: actions/checkout@v5
+
+      - name: Set up Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: '3.13'
+
+      - name: Verify Docker environment
+        run: docker version
+
+      - name: Build and test Render deployment container
+        run: python scripts/render_smoke.py

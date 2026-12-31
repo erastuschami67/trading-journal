@@ -1,8 +1,8 @@
 # Trading Journal
 
 ![CI](https://github.com/erastuschami67/trading-journal/actions/workflows/ci.yml/badge.svg)
-![Coverage](https://img.shields.io/badge/coverage-96.18%25-brightgreen)
-![Tests](https://img.shields.io/badge/tests-366%20passed-brightgreen)
+![Coverage](https://img.shields.io/badge/coverage-96.53%25-brightgreen)
+![Tests](https://img.shields.io/badge/tests-397%20passed-brightgreen)
 ![Python](https://img.shields.io/badge/Python-3.13-blue)
 ![FastAPI](https://img.shields.io/badge/API-FastAPI-009688)
 ![React](https://img.shields.io/badge/frontend-React-61DAFB)
@@ -175,11 +175,14 @@ trading-journal/
 |       `-- ci.yml
 |
 |-- Dockerfile
+|-- Dockerfile.render
+|-- Dockerfile.render.dockerignore
 |-- .dockerignore
 |-- compose.yaml
 |
 |-- scripts/
-|   `-- docker_smoke.py
+|   |-- docker_smoke.py
+|   `-- render_smoke.py
 |
 |-- frontend/
 |   |-- Dockerfile
@@ -204,6 +207,7 @@ trading-journal/
 |   |-- test_api.py
 |   |-- test_api_security.py
 |   |-- test_auth.py
+|   |-- test_auth_concurrency.py
 |   |-- test_auth_api.py
 |   |-- test_auth_events.py
 |   |-- test_production_config.py
@@ -212,6 +216,7 @@ trading-journal/
 |   |-- test_request_limits.py
 |   |-- test_calculator.py
 |   |-- test_calculator_api.py
+|   |-- test_cloud_app.py
 |   |-- test_claim_legacy_trades.py
 |   |-- test_csv_download.py
 |   |-- test_database.py
@@ -239,6 +244,7 @@ trading-journal/
 |-- request_limits.py
 |-- calculator.py
 |-- claim_legacy_trades.py
+|-- cloud_app.py
 |-- database.py
 |-- postgres_database.py
 |-- postgres_schema.py
@@ -306,6 +312,7 @@ private trading records.
 | Module | Responsibility |
 |--------|----------------|
 | api.py | Application configuration and REST endpoints |
+| cloud_app.py | Combined frontend and API cloud gateway |
 | auth.py | Account registration and password verification |
 | auth_api.py | Authentication endpoints and request authorization |
 | sessions.py | Session creation, validation, expiration, and revocation |
@@ -644,6 +651,139 @@ Existing SQLite data is not automatically migrated to PostgreSQL.
 Public application hosting and production security verification
 remain separate deployment milestones.
 
+## Render Cloud Deployment
+
+The application provides a dedicated production Docker image
+for deploying React and FastAPI through a single web service.
+
+The existing Docker Compose environment remains available
+for local development.
+
+### Cloud Architecture
+
+~~~text
+Browser
+   |
+ HTTPS
+   |
+Render Web Service
+   |
+Cloud Application Gateway
+   |
+   |-- React frontend
+   |
+   |-- FastAPI backend
+          |
+       TLS connection
+          |
+       Neon PostgreSQL
+~~~
+
+### Production Container
+
+- Dockerfile.render.
+- Dockerfile.render.dockerignore.
+- Multi-stage Node.js and Python build.
+- Compiled frontend assets served by the cloud gateway.
+- Non-root application runtime.
+- Single Uvicorn worker.
+- Dynamic PORT configuration.
+- Two concurrent password operations per process.
+- PostgreSQL-backed production storage.
+
+### Local Deployment Image Testing
+
+Build the combined image:
+
+~~~bash
+docker build -f Dockerfile.render -t trading-journal-render:dev .
+~~~
+
+Start an isolated development container:
+
+~~~bash
+docker run --rm -d --name trading-journal-render-test -p 127.0.0.1:8000:10000 -e TRADING_JOURNAL_ENV=development -e TRADING_JOURNAL_LOCAL_DEV=1 trading-journal-render:dev
+~~~
+
+Open:
+
+- Frontend: http://127.0.0.1:8000
+- Health endpoint: http://127.0.0.1:8000/api/health
+
+Stop the container after testing:
+
+~~~bash
+docker stop trading-journal-render-test
+~~~
+
+The temporary container uses disposable SQLite storage.
+It does not access or migrate the existing local database.
+
+### Automated Deployment Container Testing
+
+~~~bash
+python scripts/render_smoke.py
+~~~
+
+The smoke test builds the deployment image, starts an
+isolated container, validates application functionality,
+and removes temporary test containers.
+
+Port 8000 must be available before running this script.
+
+### Render Web Service Configuration
+
+| Setting | Value |
+|---------|-------|
+| Branch | main |
+| Runtime | Docker |
+| Root directory | Repository root |
+| Dockerfile path | ./Dockerfile.render |
+| Docker build context | Repository root |
+| Region | Frankfurt, if available |
+| Instance type | Free, subject to eligibility |
+| Container port | 10000 by default |
+| Health check path | /api/health |
+
+### Production Environment Variables
+
+| Variable | Value |
+|----------|-------|
+| TRADING_JOURNAL_ENV | production |
+| TRADING_JOURNAL_LOCAL_DEV | 0 |
+| TRADING_JOURNAL_DATABASE_URL | Secret Neon PostgreSQL URL |
+| TRADING_JOURNAL_ORIGIN | Canonical HTTPS origin, if explicitly configured |
+
+Render's RENDER_EXTERNAL_URL can provide the application
+origin when an explicit origin is not configured.
+
+Production startup is rejected without PostgreSQL configuration.
+Remote PostgreSQL connections require TLS certificate
+verification and channel binding.
+
+Never commit database URLs, passwords, session tokens,
+or other credentials.
+
+The health endpoint verifies application responsiveness.
+Database connectivity is checked during application startup,
+but is not queried on every health check.
+
+### Deployment Limitations
+
+- Free hosting is subject to eligibility and usage limits.
+- Free web services may sleep after inactivity.
+- Container storage is not persistent production storage.
+- PostgreSQL provides persistent production storage.
+- Existing SQLite records are not automatically migrated.
+- Forwarded proxy headers are not trusted.
+- Users behind a shared hosting proxy may share IP-based rate limits.
+- Hosting resource usage and proxy behavior require verification.
+- Live HTTPS, authentication, and database persistence require testing.
+- Production security review, monitoring, and backup verification remain necessary.
+
+The deployment image has passed local smoke testing.
+Public hosting and live production verification remain pending.
+
 ## REST API Documentation
 
 In development mode, FastAPI provides interactive documentation at:
@@ -920,7 +1060,7 @@ Request validation includes:
 
 ## Automated Testing
 
-The project currently has 366 passing automated Python tests.
+The project currently has 397 passing automated Python tests.
 
 Test coverage areas include:
 
@@ -944,6 +1084,9 @@ Test coverage areas include:
 - Request size and content type validation.
 - Authentication event logging and privacy.
 - Production configuration enforcement.
+- Cloud application routing and deployment configuration.
+- Streamed HTTP request body protection.
+- Concurrent password operation limits.
 - Regression and edge-case scenarios.
 
 Run the complete test suite:
@@ -980,22 +1123,22 @@ python -m pytest tests/test_claim_legacy_trades.py -v
 
 | Metric | Result |
 |--------|--------|
-| Total tests | 366 |
-| Passing tests | 366 |
+| Total tests | 397 |
+| Passing tests | 397 |
 | Failed tests | 0 |
 | Test pass rate | 100% |
 | Frontend production build | Passed |
-| Backend application coverage | 96.18% |
+| Backend application coverage | 96.53% |
 
 ### Test Coverage
 
 Run the complete suite with coverage reporting:
 
 ```bash
-python -m pytest --cov=main --cov=database --cov=analytics --cov=calculator --cov=exporter --cov=trade --cov=api --cov=auth --cov=auth_api --cov=sessions --cov=claim_legacy_trades --cov=rate_limiter --cov=request_limits --cov=auth_events --cov=production_config --cov=postgres_database --cov=postgres_schema --cov=postgres_trades --cov=postgres_users --cov=postgres_sessions --cov=postgres_rate_limiter --cov-report=term-missing --cov-fail-under=95
+python -m pytest --cov=main --cov=database --cov=analytics --cov=calculator --cov=exporter --cov=trade --cov=api --cov=auth --cov=auth_api --cov=sessions --cov=claim_legacy_trades --cov=rate_limiter --cov=request_limits --cov=auth_events --cov=production_config --cov=postgres_database --cov=postgres_schema --cov=postgres_trades --cov=postgres_users --cov=postgres_sessions --cov=postgres_rate_limiter --cov=cloud_app --cov-report=term-missing --cov-fail-under=95
 ```
 
-Coverage measures all 21 backend application modules,
+Coverage measures all 22 backend application modules,
 excluding automated test files.
 
 ### Frontend Production Build
@@ -1019,7 +1162,7 @@ GitHub Actions configuration:
 .github/workflows/ci.yml
 ```
 
-Continuous integration runs three independent validation jobs:
+Continuous integration runs four independent validation jobs:
 
 ### Backend CI
 
@@ -1028,7 +1171,7 @@ Continuous integration runs three independent validation jobs:
 - Dependency consistency verification.
 - Automated Python tests.
 - PostgreSQL 17 service for isolated integration testing.
-- Coverage measurement across all 21 application modules.
+- Coverage measurement across all 22 application modules.
 - Minimum coverage requirement of 95%.
 
 ### Frontend CI
@@ -1049,7 +1192,18 @@ Continuous integration runs three independent validation jobs:
 - Database persistence verification.
 - Container security verification.
 
-All three jobs run on Ubuntu GitHub-hosted runners.
+### Render Deployment Container CI
+
+- Multi-stage production Docker image build.
+- Combined React frontend and FastAPI runtime.
+- Production database configuration enforcement.
+- Non-root runtime verification.
+- Request body size protection.
+- Authentication and forwarded-header rate-limit testing.
+- Trade management, analytics, and CSV export verification.
+- Session revocation and security event logging.
+
+All four jobs run on Ubuntu GitHub-hosted runners.
 
 The workflow runs on pull requests to main, pushes to main,
 and manual workflow dispatch.
@@ -1059,6 +1213,7 @@ and manual workflow dispatch.
 The application includes the following security controls:
 
 - Argon2id password hashing.
+- Maximum of two concurrent password operations per process.
 - Hashed server-side session tokens.
 - HTTP-only and SameSite Strict session cookies.
 - Secure cookies outside explicitly enabled local development.
@@ -1072,6 +1227,9 @@ The application includes the following security controls:
 - Authentication request validation.
 - Structured authentication event logging.
 - Production configuration validation.
+- Cloud gateway request-size protection.
+- Production HSTS response headers.
+- Proxy forwarding headers ignored by the deployment runtime.
 
 ### Authentication Rate Limits
 
@@ -1094,6 +1252,8 @@ Login and registration requests accept JSON bodies with
 a maximum size of 16 KiB. Unexpected authentication fields
 and passwords exceeding 128 characters are rejected.
 
+The cloud gateway additionally enforces a general 1 MiB HTTP request body limit, including streamed request bodies.
+
 Security event logging excludes passwords, session tokens,
 email addresses, usernames, IP addresses, and request bodies.
 
@@ -1106,6 +1266,7 @@ The following environment variables configure production mode:
 | TRADING_JOURNAL_ENV | production |
 | TRADING_JOURNAL_LOCAL_DEV | 0 |
 | TRADING_JOURNAL_ORIGIN | Canonical HTTPS application origin |
+| TRADING_JOURNAL_DATABASE_URL | Secret PostgreSQL connection URL |
 
 Production mode rejects invalid origins and insecure local
 development settings.
@@ -1169,6 +1330,12 @@ credentials, session tokens, or private configuration.
 - [x] Docker Compose orchestration.
 - [x] Persistent Docker database storage.
 - [x] Docker integration testing.
+- [x] Combined cloud application gateway.
+- [x] Render deployment Docker image.
+- [x] Cloud gateway integration testing.
+- [x] Password operation concurrency protection.
+- [x] Automated Render container smoke tests.
+- [x] Render container CI configuration.
 
 ### Planned
 
@@ -1182,7 +1349,8 @@ credentials, session tokens, or private configuration.
 - [ ] Account settings and password recovery.
 - [ ] Additional production security review.
 - [ ] Automated deployment.
-- [ ] Production hosting.
+- [ ] Production hosting on Render.
+- [ ] Live HTTPS and PostgreSQL deployment verification.
 
 ## Project Status
 
@@ -1193,10 +1361,10 @@ full-stack trading journal with persistent storage,
 trade management, interactive performance visualization,
 advanced analytics, risk calculations, and CSV exports.
 
-The latest local verification includes 366 passing
+The latest local verification includes 397 passing
 automated Python tests, a successful frontend
 production build, and a functional Docker Compose
-environment with verified database persistence.
+environment with verified database persistence. The combined Render deployment image has also passed local smoke testing.
 
 ## Disclaimer
 

@@ -2,6 +2,7 @@ import re
 import sqlite3
 
 from contextlib import closing
+from threading import BoundedSemaphore
 
 from argon2 import PasswordHasher, Type
 
@@ -34,9 +35,27 @@ password_hasher = PasswordHasher(
 )
 
 
+# Limit concurrent password operations per process
+
+MAX_CONCURRENT_PASSWORD_OPERATIONS = 2
+
+password_operation_slots = BoundedSemaphore(
+    MAX_CONCURRENT_PASSWORD_OPERATIONS
+)
+
+
+# Generate hashes within the concurrency limit
+
+def hash_password_safely(password: str) -> str:
+
+    with password_operation_slots:
+
+        return password_hasher.hash(password)
+
+
 # Dummy hash for unsuccessful account lookups
 
-DUMMY_HASH = password_hasher.hash(
+DUMMY_HASH = hash_password_safely(
     "dummy-password-not-associated-with-an-account"
 )
 
@@ -114,7 +133,7 @@ def hash_password(password: str) -> str:
 
     validate_password(password)
 
-    return password_hasher.hash(password)
+    return hash_password_safely(password)
 
 
 # Verify password against a stored hash
@@ -130,10 +149,12 @@ def verify_password(
 
     try:
 
-        return password_hasher.verify(
-            password_hash,
-            password
-        )
+        with password_operation_slots:
+
+            return password_hasher.verify(
+                password_hash,
+                password
+            )
 
     except (
         VerificationError,
@@ -295,7 +316,7 @@ def authenticate_postgres_user(
         stored_hash
     ):
 
-        updated_hash = password_hasher.hash(
+        updated_hash = hash_password_safely(
             password
         )
 
@@ -351,7 +372,7 @@ def authenticate_user(
         )).fetchone()
 
         # Perform a verification even when the user
-        # does not exist to reduce timing differences
+        # does not exist to reduce timing differences.
 
         stored_hash = (
             user["password_hash"]
@@ -368,13 +389,13 @@ def authenticate_user(
 
             return None
 
-        # Upgrade outdated password hashes if needed
+        # Upgrade outdated password hashes if needed.
 
         if password_hasher.check_needs_rehash(
             stored_hash
         ):
 
-            updated_hash = password_hasher.hash(
+            updated_hash = hash_password_safely(
                 password
             )
 
