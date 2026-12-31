@@ -55,6 +55,14 @@ from auth_api import (
 
 from sessions import initialize_sessions
 
+from rate_limiter import initialize_rate_limits
+
+from request_limits import AuthenticationRequestLimitMiddleware
+
+from auth_events import log_auth_event
+
+from production_config import validate_runtime_configuration
+
 from trade import Trade
 
 
@@ -183,6 +191,8 @@ async def lifespan(app: FastAPI):
     initialize_database()
 
     initialize_sessions()
+
+    initialize_rate_limits()
 
     yield
 
@@ -483,7 +493,6 @@ def remove_trade(
 
     return {
         "message": "Trade deleted successfully.",
-        "trade_id": trade_id,
     }
 
 
@@ -634,7 +643,12 @@ def position_size_calculator(
 
 def create_app() -> FastAPI:
 
+    production = validate_runtime_configuration()
+
     application = FastAPI(
+        docs_url=None if production else "/docs",
+        redoc_url=None if production else "/redoc",
+        openapi_url=None if production else "/openapi.json",
         title="Trading Journal API",
         description=(
             "Authenticated REST API for trading journal "
@@ -642,6 +656,12 @@ def create_app() -> FastAPI:
         ),
         version="2.0.0-dev",
         lifespan=lifespan,
+    )
+
+    # Cross-origin resource sharing configuration
+
+    application.add_middleware(
+        AuthenticationRequestLimitMiddleware
     )
 
     application.add_middleware(
@@ -663,19 +683,49 @@ def create_app() -> FastAPI:
         ],
     )
 
-    # Prevent sensitive responses from being cached
+    # Apply HTTP security response headers
 
     @application.middleware("http")
-    async def disable_response_caching(
+    async def apply_security_headers(
         request: Request,
         call_next,
     ):
 
         response = await call_next(request)
 
-        response.headers[
-            "Cache-Control"
-        ] = "no-store"
+        # Prevent sensitive HTTP response caching
+
+        response.headers["Cache-Control"] = "no-store"
+
+        # Prevent MIME-type sniffing
+
+        response.headers["X-Content-Type-Options"] = (
+            "nosniff"
+        )
+
+        # Prevent embedding in frames
+
+        response.headers["X-Frame-Options"] = "DENY"
+
+        # Restrict referrer information
+
+        response.headers["Referrer-Policy"] = (
+            "no-referrer"
+        )
+
+        # Disable unnecessary browser capabilities
+
+        response.headers["Permissions-Policy"] = (
+            "camera=(), microphone=(), geolocation=()"
+        )
+
+        # Record approved authentication events
+
+        log_auth_event(
+            method=request.method,
+            path=request.url.path,
+            status_code=response.status_code,
+        )
 
         return response
 

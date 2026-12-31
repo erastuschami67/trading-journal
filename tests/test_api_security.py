@@ -595,3 +595,50 @@ def test_expired_session_denied(accounts):
     assert alice.get(
         "/trades"
     ).status_code == 401
+
+
+# HTTP security header tests
+
+@pytest.mark.parametrize(
+    "method,path,payload,expected_status",
+    [
+        ("GET", "/health", None, 200),
+        ("GET", "/auth/me", None, 401),
+        ("GET", "/nonexistent", None, 404),
+        ("POST", "/auth/login", {}, 422),
+        ("GET", "/trades", None, 401),
+    ],
+)
+def test_security_response_headers(
+    isolated_app,
+    method,
+    path,
+    payload,
+    expected_status
+):
+
+    with TestClient(
+        isolated_app,
+        base_url="https://testserver",
+        headers=HEADERS
+    ) as client:
+
+        response = client.request(
+            method,
+            path,
+            json=payload
+        )
+
+        assert response.status_code == expected_status
+
+        assert response.headers["cache-control"] == "no-store"
+
+        assert response.headers["x-content-type-options"] == "nosniff"
+
+        assert response.headers["x-frame-options"] == "DENY"
+
+        assert response.headers["referrer-policy"] == "no-referrer"
+
+        assert response.headers["permissions-policy"] == (
+            "camera=(), microphone=(), geolocation=()"
+        )

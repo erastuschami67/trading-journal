@@ -2,7 +2,6 @@ import hashlib
 import re
 import secrets
 import time
-
 import sqlite3
 
 from contextlib import closing
@@ -14,14 +13,18 @@ import database
 
 SESSION_DURATION = 8 * 60 * 60
 
+SESSION_IDLE_TIMEOUT = 30 * 60
+
 SESSION_COOKIE_NAME = "trading_journal_session"
 
 
-# Create the sessions table
+# Create and migrate the sessions table
 
 def initialize_sessions():
 
     with closing(database.connect()) as conn, conn:
+
+        conn.execute("BEGIN IMMEDIATE")
 
         conn.execute("""
             CREATE TABLE IF NOT EXISTS sessions (
@@ -30,11 +33,34 @@ def initialize_sessions():
                 token_hash TEXT NOT NULL UNIQUE,
                 created_at INTEGER NOT NULL,
                 expires_at INTEGER NOT NULL,
+                last_seen_at INTEGER NOT NULL DEFAULT 0,
                 FOREIGN KEY (user_id)
                     REFERENCES users(id)
                     ON DELETE CASCADE
             )
         """)
+
+        columns = {
+            column[1]
+            for column in conn.execute(
+                "PRAGMA table_info(sessions)"
+            ).fetchall()
+        }
+
+        # Upgrade databases created before idle expiration
+
+        if "last_seen_at" not in columns:
+
+            conn.execute("""
+                ALTER TABLE sessions
+                ADD COLUMN last_seen_at
+                INTEGER NOT NULL DEFAULT 0
+            """)
+
+            conn.execute("""
+                UPDATE sessions
+                SET last_seen_at = created_at
+            """)
 
         conn.execute("""
             CREATE INDEX IF NOT EXISTS
@@ -46,6 +72,12 @@ def initialize_sessions():
             CREATE INDEX IF NOT EXISTS
             idx_sessions_expires_at
             ON sessions(expires_at)
+        """)
+
+        conn.execute("""
+            CREATE INDEX IF NOT EXISTS
+            idx_sessions_last_seen_at
+            ON sessions(last_seen_at)
         """)
 
 
@@ -80,42 +112,48 @@ def create_session(user_id: int) -> str:
 
     token_hash = hash_token(token)
 
-    created_at = int(time.time())
-
-    expires_at = created_at + SESSION_DURATION
-
     with closing(database.connect()) as conn, conn:
 
-        # Remove expired sessions
+        conn.execute("BEGIN IMMEDIATE")
+
+        created_at = int(time.time())
+
+        expires_at = created_at + SESSION_DURATION
+
+        idle_cutoff = created_at - SESSION_IDLE_TIMEOUT
+
+        # Remove expired and inactive sessions
 
         conn.execute("""
             DELETE FROM sessions
             WHERE expires_at <= ?
+            OR last_seen_at <= ?
         """, (
             created_at,
+            idle_cutoff
         ))
-
-        # Store the token hash, never the raw token
 
         conn.execute("""
             INSERT INTO sessions (
                 user_id,
                 token_hash,
                 created_at,
-                expires_at
+                expires_at,
+                last_seen_at
             )
-            VALUES (?, ?, ?, ?)
+            VALUES (?, ?, ?, ?, ?)
         """, (
             user_id,
             token_hash,
             created_at,
-            expires_at
+            expires_at,
+            created_at
         ))
 
     return token
 
 
-# Retrieve the authenticated user
+# Retrieve the authenticated user and update activity
 
 def get_session_user(token):
 
@@ -125,11 +163,30 @@ def get_session_user(token):
 
     token_hash = hash_token(token)
 
-    current_time = int(time.time())
+    with closing(database.connect()) as conn, conn:
 
-    with closing(database.connect()) as conn:
+        conn.execute("BEGIN IMMEDIATE")
 
         conn.row_factory = sqlite3.Row
+
+        current_time = int(time.time())
+
+        idle_cutoff = current_time - SESSION_IDLE_TIMEOUT
+
+        # Remove the session if either timeout has expired
+
+        conn.execute("""
+            DELETE FROM sessions
+            WHERE token_hash = ?
+            AND (
+                expires_at <= ?
+                OR last_seen_at <= ?
+            )
+        """, (
+            token_hash,
+            current_time,
+            idle_cutoff
+        ))
 
         user = conn.execute("""
             SELECT
@@ -142,14 +199,28 @@ def get_session_user(token):
                 ON users.id = sessions.user_id
             WHERE sessions.token_hash = ?
             AND sessions.expires_at > ?
+            AND sessions.last_seen_at > ?
         """, (
             token_hash,
-            current_time
+            current_time,
+            idle_cutoff
         )).fetchone()
 
         if user is None:
 
             return None
+
+        # Refresh inactivity timeout without extending
+        # the maximum session lifetime
+
+        conn.execute("""
+            UPDATE sessions
+            SET last_seen_at = MAX(last_seen_at, ?)
+            WHERE token_hash = ?
+        """, (
+            current_time,
+            token_hash
+        ))
 
         return dict(user)
 
@@ -192,19 +263,25 @@ def revoke_user_sessions(user_id: int) -> int:
         return cursor.rowcount
 
 
-# Remove expired sessions
+# Remove expired and inactive sessions
 
 def purge_expired_sessions() -> int:
 
-    current_time = int(time.time())
-
     with closing(database.connect()) as conn, conn:
+
+        conn.execute("BEGIN IMMEDIATE")
+
+        current_time = int(time.time())
+
+        idle_cutoff = current_time - SESSION_IDLE_TIMEOUT
 
         cursor = conn.execute("""
             DELETE FROM sessions
             WHERE expires_at <= ?
+            OR last_seen_at <= ?
         """, (
             current_time,
+            idle_cutoff
         ))
 
         return cursor.rowcount

@@ -483,3 +483,16 @@ export async function downloadTradesCSV(
     filename
   );
 }
+
+
+// Revoke all sessions for the current account
+
+export async function logoutAllDevices(): Promise<void> {
+
+  await requestAPI(
+    "/auth/logout-all",
+    {
+      method: "POST",
+    }
+  );
+}

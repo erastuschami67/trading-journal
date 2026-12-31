@@ -5,6 +5,7 @@ from fastapi.testclient import TestClient
 
 import database
 import sessions
+import rate_limiter
 
 from auth_api import router
 
@@ -45,6 +46,8 @@ def client(tmp_path, monkeypatch):
     database.initialize_database()
 
     sessions.initialize_sessions()
+
+    rate_limiter.initialize_rate_limits()
 
     test_app = FastAPI()
 
@@ -368,3 +371,125 @@ def test_logout_without_session(client):
     )
 
     assert response.status_code == 204
+
+
+# Global session revocation tests
+
+def test_logout_all_revokes_account_sessions(
+    client,
+    registered_user
+):
+
+    login_response = client.post(
+        "/auth/login",
+        json=LOGIN_DATA
+    )
+
+    assert login_response.status_code == 200
+
+    first_token = client.cookies.get(
+        sessions.SESSION_COOKIE_NAME
+    )
+
+    second_token = sessions.create_session(
+        registered_user["id"]
+    )
+
+    third_token = sessions.create_session(
+        registered_user["id"]
+    )
+
+    # Create another account to verify isolation.
+
+    other_account = client.post(
+        "/auth/register",
+        json={
+            "username": "bob",
+            "email": "bob@example.com",
+            "password": TEST_PASSWORD,
+        }
+    )
+
+    assert other_account.status_code == 201
+
+    other_token = sessions.create_session(
+        other_account.json()["id"]
+    )
+
+    response = client.post("/auth/logout-all")
+
+    assert response.status_code == 204
+
+    assert response.content == b""
+
+    assert response.headers["cache-control"] == "no-store"
+
+    assert sessions.get_session_user(first_token) is None
+
+    assert sessions.get_session_user(second_token) is None
+
+    assert sessions.get_session_user(third_token) is None
+
+    assert sessions.get_session_user(other_token) is not None
+
+    assert client.cookies.get(
+        sessions.SESSION_COOKIE_NAME
+    ) is None
+
+    assert client.get("/auth/me").status_code == 401
+
+
+def test_logout_all_requires_authentication(client):
+
+    response = client.post("/auth/logout-all")
+
+    assert response.status_code == 401
+
+
+def test_logout_all_requires_csrf(
+    client,
+    registered_user
+):
+
+    client.post(
+        "/auth/login",
+        json=LOGIN_DATA
+    )
+
+    token = client.cookies.get(
+        sessions.SESSION_COOKIE_NAME
+    )
+
+    client.headers.pop("X-CSRF-Protection")
+
+    response = client.post("/auth/logout-all")
+
+    assert response.status_code == 403
+
+    assert sessions.get_session_user(token) is not None
+
+
+def test_logout_all_rejects_untrusted_origin(
+    client,
+    registered_user
+):
+
+    client.post(
+        "/auth/login",
+        json=LOGIN_DATA
+    )
+
+    token = client.cookies.get(
+        sessions.SESSION_COOKIE_NAME
+    )
+
+    response = client.post(
+        "/auth/logout-all",
+        headers={
+            "Origin": "https://untrusted.example",
+        }
+    )
+
+    assert response.status_code == 403
+
+    assert sessions.get_session_user(token) is not None

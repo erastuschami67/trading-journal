@@ -31,6 +31,7 @@ import {
   getTrades,
   getCurrentUser,
   logoutUser,
+  logoutAllDevices,
   ApiError,
   SESSION_EXPIRED_EVENT,
 } from './api'
@@ -56,7 +57,7 @@ type Page =
 
 interface AuthenticatedAppProps {
   user: UserAccount
-  onLogout: () => Promise<void>
+  onLogout: (allDevices?: boolean) => Promise<void>
   loggingOut: boolean
   logoutError: string
 }
@@ -385,6 +386,22 @@ function AuthenticatedApp({
               {loggingOut
                 ? 'Signing out...'
                 : 'Sign out'}
+
+            </button>
+
+            <button
+              type="button"
+              onClick={() => void onLogout(true)}
+              disabled={loggingOut}
+              className="w-full flex items-center gap-3 rounded-lg p-3 text-left text-sm text-slate-400 hover:bg-red-500/10 hover:text-red-400 transition-colors disabled:opacity-50"
+            >
+
+              <ShieldAlert
+                size={20}
+                className="shrink-0"
+              />
+
+              Sign out of all devices
 
             </button>
 
@@ -1042,19 +1059,41 @@ function App() {
 
   // Logout
 
-  async function handleLogout() {
+  async function handleLogout(allDevices = false) {
 
     if (loggingOut) return
+
+    if (
+      allDevices &&
+      !window.confirm(
+        'Sign out of all devices? All existing sessions for your account will be revoked.'
+      )
+    ) {
+      return
+    }
 
     setLoggingOut(true)
     setLogoutError('')
 
     try {
 
-      await logoutUser()
+      if (allDevices) {
+
+        await logoutAllDevices()
+
+      } else {
+
+        await logoutUser()
+
+      }
 
       setUser(null)
-      setNotice('You have been signed out successfully.')
+
+      setNotice(
+        allDevices
+          ? 'You have been signed out of all devices.'
+          : 'You have been signed out successfully.'
+      )
 
     } catch (err) {
 

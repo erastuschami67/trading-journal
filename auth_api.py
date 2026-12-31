@@ -11,12 +11,14 @@ from fastapi import (
 
 from pydantic import (
     BaseModel,
+    ConfigDict,
     Field,
     SecretStr,
 )
 
 import auth
 import sessions
+import rate_limiter
 
 
 # Authentication router
@@ -68,6 +70,10 @@ def get_allowed_origins() -> list[str]:
 
 class RegisterRequest(BaseModel):
 
+    model_config = ConfigDict(
+        extra="forbid"
+    )
+
     username: str = Field(
         min_length=3,
         max_length=32,
@@ -78,19 +84,27 @@ class RegisterRequest(BaseModel):
         max_length=320,
     )
 
-    password: SecretStr
+    password: SecretStr = Field(
+        max_length=128,
+    )
 
 
 # Login request model
 
 class LoginRequest(BaseModel):
 
+    model_config = ConfigDict(
+        extra="forbid"
+    )
+
     username: str = Field(
         min_length=1,
         max_length=32,
     )
 
-    password: SecretStr
+    password: SecretStr = Field(
+        max_length=128,
+    )
 
 
 # Public user response model
@@ -136,6 +150,36 @@ def require_csrf(
         )
 
 
+# Authentication rate limiting helpers
+
+def get_client_ip(request: Request) -> str:
+
+    if request.client is None:
+
+        return "unknown"
+
+    return request.client.host
+
+
+def enforce_rate_limit(
+    retry_after: int | None,
+) -> None:
+
+    if retry_after is not None:
+
+        raise HTTPException(
+            status_code=429,
+            detail=(
+                "Too many authentication attempts. "
+                "Please try again later."
+            ),
+            headers={
+                "Retry-After": str(retry_after),
+                "Cache-Control": "no-store",
+            },
+        )
+
+
 # Retrieve the authenticated user
 
 def get_current_user(
@@ -174,10 +218,17 @@ def get_current_user(
 )
 def register(
     data: RegisterRequest,
+    request: Request,
     response: Response,
 ):
 
     response.headers["Cache-Control"] = "no-store"
+
+    enforce_rate_limit(
+        rate_limiter.check_registration_attempt(
+            get_client_ip(request)
+        )
+    )
 
     try:
 
@@ -216,6 +267,13 @@ def login(
 ):
 
     response.headers["Cache-Control"] = "no-store"
+
+    enforce_rate_limit(
+        rate_limiter.check_login_attempt(
+            username=data.username,
+            client_ip=get_client_ip(request),
+        )
+    )
 
     user = auth.authenticate_user(
         username=data.username,
@@ -295,6 +353,39 @@ def logout(request: Request):
     if token:
 
         sessions.delete_session(token)
+
+    response = Response(
+        status_code=204
+    )
+
+    response.headers["Cache-Control"] = "no-store"
+
+    response.delete_cookie(
+        key=sessions.SESSION_COOKIE_NAME,
+        path="/",
+        httponly=True,
+        secure=not local_development(),
+        samesite="strict",
+    )
+
+    return response
+
+
+# Revoke all sessions belonging to the current account
+
+@router.post(
+    "/logout-all",
+    status_code=204,
+    response_class=Response,
+    dependencies=[Depends(require_csrf)],
+)
+def logout_all(
+    user: dict = Depends(get_current_user),
+):
+
+    sessions.revoke_user_sessions(
+        user["id"]
+    )
 
     response = Response(
         status_code=204
