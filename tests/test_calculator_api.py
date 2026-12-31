@@ -1,11 +1,25 @@
 import pytest
+import database
 
 from fastapi.testclient import TestClient
 
-from api import app
+from api import create_app
 
 
-client = TestClient(app)
+@pytest.fixture
+def client(tmp_path, monkeypatch):
+
+    monkeypatch.setattr(
+        database,
+        "DATABASE_NAME",
+        tmp_path / "calculator_api_test.db"
+    )
+
+    with TestClient(
+        create_app()
+    ) as test_client:
+
+        yield test_client
 
 
 def valid_payload():
@@ -20,7 +34,7 @@ def valid_payload():
     }
 
 
-def test_buy_position_calculator():
+def test_buy_position_calculator(client):
 
     response = client.post(
         "/calculator/position-size",
@@ -32,13 +46,17 @@ def test_buy_position_calculator():
     data = response.json()
 
     assert data["risk_amount"] == pytest.approx(10)
+
     assert data["position_size"] == pytest.approx(1)
+
     assert data["potential_profit"] == pytest.approx(30)
+
     assert data["potential_loss"] == pytest.approx(10)
+
     assert data["risk_reward"] == pytest.approx(3)
 
 
-def test_sell_position_calculator():
+def test_sell_position_calculator(client):
 
     payload = valid_payload()
 
@@ -58,8 +76,11 @@ def test_sell_position_calculator():
     data = response.json()
 
     assert data["direction"] == "sell"
+
     assert data["position_size"] == pytest.approx(1)
+
     assert data["potential_profit"] == pytest.approx(30)
+
     assert data["potential_loss"] == pytest.approx(10)
 
 
@@ -76,7 +97,11 @@ def test_sell_position_calculator():
         ("direction", "invalid"),
     ],
 )
-def test_invalid_calculator_request(field, value):
+def test_invalid_calculator_request(
+    client,
+    field,
+    value
+):
 
     payload = valid_payload()
 
@@ -90,7 +115,7 @@ def test_invalid_calculator_request(field, value):
     assert response.status_code == 422
 
 
-def test_missing_calculator_field():
+def test_missing_calculator_field(client):
 
     payload = valid_payload()
 

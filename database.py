@@ -1,17 +1,62 @@
 import sqlite3
+
 from pathlib import Path
 from contextlib import closing
 
 
-DATABASE_NAME = Path(__file__).with_name("trading_journal.db")
+DATABASE_NAME = Path(__file__).with_name(
+    "trading_journal.db"
+)
 
+
+TRADE_COLUMNS = """
+    id,
+    symbol,
+    direction,
+    entry,
+    stop_loss,
+    take_profit,
+    quantity,
+    exit_price,
+    profit_loss,
+    risk_reward,
+    created_at
+"""
+
+
+# Database connection
 
 def connect():
-    return sqlite3.connect(DATABASE_NAME)
 
+    connection = sqlite3.connect(DATABASE_NAME)
+
+    connection.execute("PRAGMA foreign_keys = ON")
+
+    return connection
+
+
+# Database initialization and migration
 
 def initialize_database():
-    with closing(connect()) as connection:
+
+    with closing(connect()) as connection, connection:
+
+        connection.execute("BEGIN IMMEDIATE")
+
+        # Create users table
+
+        connection.execute("""
+            CREATE TABLE IF NOT EXISTS users (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                username TEXT NOT NULL COLLATE NOCASE UNIQUE,
+                email TEXT NOT NULL COLLATE NOCASE UNIQUE,
+                password_hash TEXT NOT NULL,
+                created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+            )
+        """)
+
+        # Create trades table
+
         connection.execute("""
             CREATE TABLE IF NOT EXISTS trades (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -24,22 +69,71 @@ def initialize_database():
                 exit_price REAL NOT NULL,
                 profit_loss REAL NOT NULL,
                 risk_reward REAL NOT NULL,
-                created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+                created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+                user_id INTEGER REFERENCES users(id)
             )
         """)
 
-        connection.commit()
+        # Inspect existing trades table
+
+        columns = connection.execute(
+            "PRAGMA table_info(trades)"
+        ).fetchall()
+
+        column_names = {
+            column[1]
+            for column in columns
+        }
+
+        # Upgrade databases created before authentication
+
+        if "user_id" not in column_names:
+
+            connection.execute("""
+                ALTER TABLE trades
+                ADD COLUMN user_id INTEGER
+                REFERENCES users(id)
+            """)
+
+        # Indexes for ownership and analytics queries
+
+        connection.execute("""
+            CREATE INDEX IF NOT EXISTS
+            idx_trades_user_id
+            ON trades(user_id, id)
+        """)
+
+        connection.execute("""
+            CREATE INDEX IF NOT EXISTS
+            idx_trades_user_created_at
+            ON trades(user_id, created_at, id)
+        """)
 
 
-def save_trade(trade, exit_price):
-    with closing(connect()) as connection:
+# Save a trade
+
+def save_trade(
+    trade,
+    exit_price,
+    user_id=None
+):
+
+    with closing(connect()) as connection, connection:
+
         connection.execute("""
             INSERT INTO trades (
-                symbol, direction, entry,
-                stop_loss, take_profit, quantity,
-                exit_price, profit_loss, risk_reward
+                symbol,
+                direction,
+                entry,
+                stop_loss,
+                take_profit,
+                quantity,
+                exit_price,
+                profit_loss,
+                risk_reward,
+                user_id
             )
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         """, (
             trade.symbol,
             trade.direction,
@@ -49,43 +143,68 @@ def save_trade(trade, exit_price):
             trade.quantity,
             exit_price,
             trade.profit_loss(exit_price),
-            trade.risk_reward()
+            trade.risk_reward(),
+            user_id
         ))
 
-        connection.commit()
 
+# Retrieve trade records
 
-def get_trades():
+def get_trades(user_id=None):
+
     with closing(connect()) as connection:
+
         connection.row_factory = sqlite3.Row
 
         return connection.execute(
-            "SELECT * FROM trades ORDER BY id DESC"
+            f"""
+            SELECT {TRADE_COLUMNS}
+            FROM trades
+            WHERE user_id IS ?
+            ORDER BY id DESC
+            """,
+            (user_id,)
         ).fetchall()
 
 
-def get_trade_profits():
-    with closing(connect()) as conn:
-        cursor = conn.cursor()
+# Retrieve trade profits
 
-        cursor.execute("SELECT profit_loss FROM trades ORDER BY created_at ASC, id ASC")
+def get_trade_profits(user_id=None):
 
-        rows = cursor.fetchall()
+    with closing(connect()) as connection:
+
+        rows = connection.execute("""
+            SELECT profit_loss
+            FROM trades
+            WHERE user_id IS ?
+            ORDER BY created_at ASC, id ASC
+        """, (user_id,)).fetchall()
 
     return [row[0] for row in rows]
-def delete_trade(trade_id):
-    with closing(connect()) as conn:
-        cursor = conn.cursor()
 
-        cursor.execute(
-            "DELETE FROM trades WHERE id = ?",
-            (trade_id,)
-        )
 
-        conn.commit()
+# Delete a trade
+
+def delete_trade(
+    trade_id,
+    user_id=None
+):
+
+    with closing(connect()) as connection, connection:
+
+        cursor = connection.execute("""
+            DELETE FROM trades
+            WHERE id = ?
+            AND user_id IS ?
+        """, (
+            trade_id,
+            user_id
+        ))
 
         return cursor.rowcount > 0
 
+
+# Update a trade
 
 def update_trade(
     trade_id,
@@ -97,12 +216,13 @@ def update_trade(
     quantity,
     exit_price,
     profit_loss,
-    risk_reward
+    risk_reward,
+    user_id=None
 ):
-    with closing(connect()) as conn:
-        cursor = conn.cursor()
 
-        cursor.execute("""
+    with closing(connect()) as connection, connection:
+
+        cursor = connection.execute("""
             UPDATE trades
             SET symbol = ?,
                 direction = ?,
@@ -114,6 +234,7 @@ def update_trade(
                 profit_loss = ?,
                 risk_reward = ?
             WHERE id = ?
+            AND user_id IS ?
         """, (
             symbol,
             direction,
@@ -124,33 +245,59 @@ def update_trade(
             exit_price,
             profit_loss,
             risk_reward,
-            trade_id
+            trade_id,
+            user_id
         ))
 
-        conn.commit()
-
         return cursor.rowcount > 0
-def search_trades(symbol):
-    with closing(connect()) as conn:
-        conn.row_factory = sqlite3.Row
-        cursor = conn.cursor()
 
-        cursor.execute(
-            """
-            SELECT * FROM trades
-            WHERE UPPER(symbol) = UPPER(?)
-            ORDER BY id DESC
-            """,
-            (symbol.strip(),)
-        )
 
-        return cursor.fetchall()
+# Search trades by symbol
 
-def get_trade_by_id(trade_id):
+def search_trades(
+    symbol,
+    user_id=None
+):
+
     with closing(connect()) as connection:
+
         connection.row_factory = sqlite3.Row
 
         return connection.execute(
-            "SELECT * FROM trades WHERE id = ?",
-            (trade_id,)
+            f"""
+            SELECT {TRADE_COLUMNS}
+            FROM trades
+            WHERE UPPER(symbol) = UPPER(?)
+            AND user_id IS ?
+            ORDER BY id DESC
+            """,
+            (
+                symbol.strip(),
+                user_id
+            )
+        ).fetchall()
+
+
+# Retrieve a specific trade
+
+def get_trade_by_id(
+    trade_id,
+    user_id=None
+):
+
+    with closing(connect()) as connection:
+
+        connection.row_factory = sqlite3.Row
+
+        return connection.execute(
+            f"""
+            SELECT {TRADE_COLUMNS}
+            FROM trades
+            WHERE id = ?
+            AND user_id IS ?
+            """,
+            (
+                trade_id,
+                user_id
+            )
         ).fetchone()
