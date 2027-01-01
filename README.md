@@ -39,6 +39,52 @@ It supports user authentication, account-specific trade management,
 interactive performance dashboards, advanced analytics,
 risk-based position sizing, and CSV trade history exports.
 
+## Application Showcase
+
+The following screenshots demonstrate the application using
+fictional trading data and a dedicated demonstration account.
+
+### Performance Dashboard
+
+![Trading Journal performance dashboard](docs/screenshots/dashboard.png)
+
+The dashboard provides an overview of trading performance,
+including net profit and loss, win rate, profit factor,
+cumulative equity and recent trading activity.
+
+<details>
+<summary>View additional application screenshots</summary>
+
+### Trade Journal
+
+![Trade management and history](docs/screenshots/trade-journal.png)
+
+Record, manage, search, filter and export account-specific
+trading records.
+
+### Advanced Analytics
+
+![Advanced trading performance analytics](docs/screenshots/analytics.png)
+
+Evaluate drawdown, win and loss distribution, trading expectancy,
+symbol-specific performance and individual trade profitability.
+
+### Risk Calculator
+
+![Risk and position size calculator](docs/screenshots/risk-calculator.png)
+
+Calculate position size, planned risk, potential returns and
+risk-to-reward ratios using illustrative trade parameters.
+
+### Authentication
+
+![Trading Journal authentication interface](docs/screenshots/authentication.png)
+
+Account registration and sign-in provide access to
+account-specific trading records.
+
+</details>
+
 ## Features
 
 ### Performance Dashboard
