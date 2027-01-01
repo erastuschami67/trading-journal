@@ -7,6 +7,7 @@ from contextlib import closing
 import postgres_database
 import postgres_schema
 import postgres_trades
+from trade import encode_journal_fields
 
 
 DATABASE_NAME = Path(
@@ -28,7 +29,13 @@ TRADE_COLUMNS = """
     exit_price,
     profit_loss,
     risk_reward,
-    created_at
+    created_at,
+    strategy,
+    timeframe,
+    trading_session,
+    setup_tags,
+    plan_followed,
+    notes
 """
 
 
@@ -116,6 +123,26 @@ def initialize_database():
                 REFERENCES users(id)
             """)
 
+        # Enhanced trade journaling migration
+
+        journal_columns = (
+            ("strategy", "TEXT"),
+            ("timeframe", "TEXT"),
+            ("trading_session", "TEXT"),
+            ("setup_tags", "TEXT NOT NULL DEFAULT '[]'"),
+            ("plan_followed", "TEXT"),
+            ("notes", "TEXT"),
+        )
+
+        for name, definition in journal_columns:
+
+            if name not in column_names:
+
+                connection.execute(
+                    f"ALTER TABLE trades "
+                    f"ADD COLUMN {name} {definition}"
+                )
+
         # Indexes for ownership and analytics queries
 
         connection.execute("""
@@ -136,7 +163,9 @@ def initialize_database():
 def save_trade(
     trade,
     exit_price,
-    user_id=None
+    user_id=None,
+    *,
+    journal=None,
 ):
 
     if postgres_database.postgres_enabled():
@@ -144,12 +173,17 @@ def save_trade(
         return postgres_trades.save_trade(
             trade,
             exit_price,
-            user_id
+            user_id,
+            **({"journal": journal} if journal is not None else {}),
         )
+
+    fields = encode_journal_fields(journal)
+    columns = "".join(f", {name}" for name in fields)
+    placeholders = ", ?" * len(fields)
 
     with closing(connect()) as connection, connection:
 
-        connection.execute("""
+        connection.execute(f"""
             INSERT INTO trades (
                 symbol,
                 direction,
@@ -160,9 +194,9 @@ def save_trade(
                 exit_price,
                 profit_loss,
                 risk_reward,
-                user_id
+                user_id{columns}
             )
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?{placeholders})
         """, (
             trade.symbol,
             trade.direction,
@@ -173,7 +207,8 @@ def save_trade(
             exit_price,
             trade.profit_loss(exit_price),
             trade.risk_reward(),
-            user_id
+            user_id,
+            *fields.values(),
         ))
 
 
@@ -261,7 +296,9 @@ def update_trade(
     exit_price,
     profit_loss,
     risk_reward,
-    user_id=None
+    user_id=None,
+    *,
+    journal=None,
 ):
 
     if postgres_database.postgres_enabled():
@@ -278,11 +315,17 @@ def update_trade(
             profit_loss=profit_loss,
             risk_reward=risk_reward,
             user_id=user_id,
+            **({"journal": journal} if journal is not None else {}),
         )
+
+    fields = encode_journal_fields(journal)
+    assignments = "".join(
+        f", {name} = ?" for name in fields
+    )
 
     with closing(connect()) as connection, connection:
 
-        cursor = connection.execute("""
+        cursor = connection.execute(f"""
             UPDATE trades
             SET symbol = ?,
                 direction = ?,
@@ -292,7 +335,7 @@ def update_trade(
                 quantity = ?,
                 exit_price = ?,
                 profit_loss = ?,
-                risk_reward = ?
+                risk_reward = ?{assignments}
             WHERE id = ?
             AND user_id IS ?
         """, (
@@ -305,6 +348,7 @@ def update_trade(
             exit_price,
             profit_loss,
             risk_reward,
+            *fields.values(),
             trade_id,
             user_id
         ))

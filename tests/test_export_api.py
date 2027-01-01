@@ -1,3 +1,4 @@
+import json
 import csv
 import io
 
@@ -314,3 +315,102 @@ def test_export_cors_headers(client):
             "access-control-expose-headers"
         ].lower()
     )
+
+@pytest.mark.parametrize(
+    "filtered",
+    [False, True],
+)
+def test_export_journal_metadata(client, sample_trades, filtered):
+
+    journal = {
+        "strategy": "Smart Money Concepts",
+        "timeframe": "M15",
+        "trading_session": "London",
+        "setup_tags": ["FVG", "MSS"],
+        "plan_followed": "yes",
+        "notes": "Waited for confirmation.",
+    }
+
+    created = client.post(
+        "/trades",
+        json={**sample_trades[0], **journal},
+    )
+
+    assert created.status_code == 201
+
+    trade_id = client.get("/trades").json()[0]["id"]
+
+    if filtered:
+
+        response = client.post(
+            "/trades/export",
+            json={"trade_ids": [trade_id]},
+        )
+
+    else:
+
+        response = client.get("/trades/export")
+
+    assert response.status_code == 200
+
+    rows = read_csv_response(response)
+
+    row = next(
+        record for record in rows
+        if record["id"] == str(trade_id)
+    )
+
+    assert list(row.keys())[-6:] == [
+        "strategy",
+        "timeframe",
+        "trading_session",
+        "setup_tags",
+        "plan_followed",
+        "notes",
+    ]
+
+    assert row["strategy"] == "Smart Money Concepts"
+    assert row["timeframe"] == "M15"
+    assert row["trading_session"] == "London"
+    assert json.loads(row["setup_tags"]) == ["FVG", "MSS"]
+    assert row["plan_followed"] == "yes"
+    assert row["notes"] == "Waited for confirmation."
+
+
+def test_export_legacy_journal_values(client):
+
+    response = client.get("/trades/export")
+
+    assert response.status_code == 200
+
+    for row in read_csv_response(response):
+
+        assert row["strategy"] == ""
+        assert row["timeframe"] == ""
+        assert row["trading_session"] == ""
+        assert row["setup_tags"] == "[]"
+        assert row["plan_followed"] == ""
+        assert row["notes"] == ""
+
+
+def test_export_journal_formula_safety(client, sample_trades):
+
+    created = client.post(
+        "/trades",
+        json={
+            **sample_trades[0],
+            "strategy": "+1+1",
+            "notes": "=1+1",
+        },
+    )
+
+    assert created.status_code == 201
+
+    response = client.get("/trades/export")
+
+    assert response.status_code == 200
+
+    row = read_csv_response(response)[0]
+
+    assert row["strategy"] == "'+1+1"
+    assert row["notes"] == "'=1+1"

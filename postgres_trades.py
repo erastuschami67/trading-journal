@@ -1,6 +1,7 @@
 from psycopg.rows import dict_row
 
 from postgres_database import connect_postgres
+from trade import encode_journal_fields
 
 
 TRADE_COLUMNS = """
@@ -17,7 +18,13 @@ TRADE_COLUMNS = """
     TO_CHAR(
         created_at AT TIME ZONE 'UTC',
         'YYYY-MM-DD HH24:MI:SS'
-    ) AS created_at
+    ) AS created_at,
+    strategy,
+    timeframe,
+    trading_session,
+    setup_tags,
+    plan_followed,
+    notes
 """
 
 
@@ -26,12 +33,18 @@ TRADE_COLUMNS = """
 def save_trade(
     trade,
     exit_price,
-    user_id=None
+    user_id=None,
+    *,
+    journal=None,
 ):
+
+    fields = encode_journal_fields(journal)
+    columns = "".join(f", {name}" for name in fields)
+    placeholders = ", %s" * len(fields)
 
     with connect_postgres() as connection:
 
-        connection.execute("""
+        connection.execute(f"""
             INSERT INTO trades (
                 symbol,
                 direction,
@@ -42,11 +55,11 @@ def save_trade(
                 exit_price,
                 profit_loss,
                 risk_reward,
-                user_id
+                user_id{columns}
             )
             VALUES (
                 %s, %s, %s, %s, %s,
-                %s, %s, %s, %s, %s
+                %s, %s, %s, %s, %s{placeholders}
             )
         """, (
             trade.symbol,
@@ -59,6 +72,7 @@ def save_trade(
             trade.profit_loss(exit_price),
             trade.risk_reward(),
             user_id,
+            *fields.values(),
         ))
 
 
@@ -135,12 +149,19 @@ def update_trade(
     exit_price,
     profit_loss,
     risk_reward,
-    user_id=None
+    user_id=None,
+    *,
+    journal=None,
 ):
+
+    fields = encode_journal_fields(journal)
+    assignments = "".join(
+        f", {name} = %s" for name in fields
+    )
 
     with connect_postgres() as connection:
 
-        cursor = connection.execute("""
+        cursor = connection.execute(f"""
             UPDATE trades
             SET symbol = %s,
                 direction = %s,
@@ -150,7 +171,7 @@ def update_trade(
                 quantity = %s,
                 exit_price = %s,
                 profit_loss = %s,
-                risk_reward = %s
+                risk_reward = %s{assignments}
             WHERE id = %s
             AND user_id IS NOT DISTINCT FROM %s
         """, (
@@ -163,6 +184,7 @@ def update_trade(
             exit_price,
             profit_loss,
             risk_reward,
+            *fields.values(),
             trade_id,
             user_id,
         ))

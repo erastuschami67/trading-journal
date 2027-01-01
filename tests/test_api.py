@@ -598,3 +598,250 @@ def test_analytics_nonexistent_symbol(client):
     assert data["total_trades"] == 0
 
     assert data["net_profit"] == 0
+
+def test_api_journal_defaults(client, sample_trade):
+
+    response = client.post(
+        "/trades", json=sample_trade
+    )
+
+    assert response.status_code == 201
+
+    trade = client.get("/trades").json()[0]
+
+    assert trade["strategy"] is None
+    assert trade["timeframe"] is None
+    assert trade["trading_session"] is None
+    assert trade["setup_tags"] == []
+    assert trade["plan_followed"] is None
+    assert trade["notes"] is None
+
+
+def test_api_journal_roundtrip(client, sample_trade):
+
+    journal = {
+        "strategy": "Smart Money Concepts",
+        "timeframe": "M15",
+        "trading_session": "London",
+        "setup_tags": ["FVG", "MSS", "Liquidity Sweep"],
+        "plan_followed": "yes",
+        "notes": "Waited for confirmation.",
+    }
+
+    response = client.post(
+        "/trades",
+        json={**sample_trade, **journal},
+    )
+
+    assert response.status_code == 201
+
+    trade = client.get("/trades").json()[0]
+
+    detail = client.get(
+        f"/trades/{trade['id']}"
+    )
+
+    assert detail.status_code == 200
+
+    for record in (trade, detail.json()):
+
+        for field, value in journal.items():
+            assert record[field] == value
+
+
+def test_api_journal_legacy_update(client, sample_trade):
+
+    response = client.post(
+        "/trades",
+        json={
+            **sample_trade,
+            "strategy": "Smart Money Concepts",
+            "notes": "Original notes.",
+            "setup_tags": ["FVG"],
+        },
+    )
+
+    assert response.status_code == 201
+
+    trade_id = client.get("/trades").json()[0]["id"]
+
+    response = client.put(
+        f"/trades/{trade_id}",
+        json={
+            **sample_trade,
+            "exit_price": 2630,
+        },
+    )
+
+    assert response.status_code == 200
+
+    trade = client.get(
+        f"/trades/{trade_id}"
+    ).json()
+
+    assert trade["strategy"] == "Smart Money Concepts"
+    assert trade["notes"] == "Original notes."
+    assert trade["setup_tags"] == ["FVG"]
+    assert trade["profit_loss"] == 60
+
+
+def test_api_journal_partial_update(client, sample_trade):
+
+    response = client.post(
+        "/trades",
+        json={
+            **sample_trade,
+            "strategy": "Smart Money Concepts",
+            "timeframe": "M15",
+            "notes": "Original notes.",
+            "setup_tags": ["FVG", "MSS"],
+        },
+    )
+
+    assert response.status_code == 201
+
+    trade_id = client.get("/trades").json()[0]["id"]
+
+    response = client.put(
+        f"/trades/{trade_id}",
+        json={
+            **sample_trade,
+            "timeframe": " M5 ",
+            "notes": None,
+            "setup_tags": [],
+            "plan_followed": "partial",
+        },
+    )
+
+    assert response.status_code == 200
+
+    trade = client.get(
+        f"/trades/{trade_id}"
+    ).json()
+
+    assert trade["strategy"] == "Smart Money Concepts"
+    assert trade["timeframe"] == "M5"
+    assert trade["notes"] is None
+    assert trade["setup_tags"] == []
+    assert trade["plan_followed"] == "partial"
+
+
+def test_api_invalid_journal_update(client, sample_trade):
+
+    created = client.post(
+        "/trades",
+        json={
+            **sample_trade,
+            "notes": "Original notes.",
+        },
+    )
+
+    assert created.status_code == 201
+
+    trade_id = client.get("/trades").json()[0]["id"]
+
+    response = client.put(
+        f"/trades/{trade_id}",
+        json={
+            **sample_trade,
+            "notes": "Changed notes.",
+            "plan_followed": "invalid",
+        },
+    )
+
+    assert response.status_code == 422
+
+    trade = client.get(
+        f"/trades/{trade_id}"
+    ).json()
+
+    assert trade["notes"] == "Original notes."
+
+
+def test_api_journal_account_isolation(client, sample_trade):
+
+    response = client.post(
+        "/trades",
+        json={
+            **sample_trade,
+            "notes": "Private journal notes.",
+        },
+    )
+
+    assert response.status_code == 201
+
+    trade_id = client.get("/trades").json()[0]["id"]
+
+    assert client.post("/auth/logout").status_code == 204
+
+    registered = client.post(
+        "/auth/register",
+        json={
+            "username": "other_journal_user",
+            "email": "other_journal@example.com",
+            "password": "TemporaryDemoPassword123!",
+        },
+    )
+
+    assert registered.status_code == 201
+
+    login = client.post(
+        "/auth/login",
+        json={
+            "username": "other_journal_user",
+            "password": "TemporaryDemoPassword123!",
+        },
+    )
+
+    assert login.status_code == 200
+
+    assert client.get("/trades").json() == []
+
+    assert client.get(
+        f"/trades/{trade_id}"
+    ).status_code == 404
+
+    response = client.put(
+        f"/trades/{trade_id}",
+        json={
+            **sample_trade,
+            "notes": "Unauthorized change.",
+        },
+    )
+
+    assert response.status_code == 404
+
+
+@pytest.mark.parametrize(
+    "journal",
+    [
+        {"strategy": "a" * 121},
+        {"strategy": 123},
+        {"timeframe": "a" * 33},
+        {"trading_session": "a" * 41},
+        {"notes": "a" * 4001},
+        {"setup_tags": None},
+        {"setup_tags": "FVG"},
+        {"setup_tags": [" "]},
+        {"setup_tags": ["a" * 41]},
+        {"setup_tags": ["FVG"] * 21},
+        {"plan_followed": "invalid"},
+        {"user_id": 999},
+        {"notes": "invalid\x00text"},
+        {"setup_tags": ["invalid\x00tag"]},
+    ],
+)
+def test_api_invalid_journal_metadata(
+    client,
+    sample_trade,
+    journal,
+):
+
+    response = client.post(
+        "/trades",
+        json={**sample_trade, **journal},
+    )
+
+    assert response.status_code == 422
+
+    assert client.get("/trades").json() == []
