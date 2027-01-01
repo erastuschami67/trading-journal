@@ -2,6 +2,7 @@ import csv
 import io
 
 from database import get_trades
+from trade import JOURNAL_FIELDS
 
 
 EXPORT_FIELDS = [
@@ -16,6 +17,7 @@ EXPORT_FIELDS = [
     "profit_loss",
     "risk_reward",
     "created_at",
+    *JOURNAL_FIELDS,
 ]
 
 

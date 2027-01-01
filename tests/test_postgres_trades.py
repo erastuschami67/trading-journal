@@ -1,3 +1,5 @@
+import json
+import database
 import os
 from uuid import uuid4
 
@@ -430,3 +432,213 @@ def test_unowned_trade_isolation(postgres_users):
         trade_id,
         None
     ) is False
+
+
+@pytest.fixture
+def journal_accounts(postgres_users):
+
+    return postgres_users
+
+
+def create_journal_trade(owner_id, journal=None):
+
+    trade = Trade(
+        symbol="XAUUSD",
+        direction="buy",
+        entry=2600,
+        stop_loss=2595,
+        take_profit=2620,
+        quantity=2,
+    )
+
+    database.save_trade(
+        trade,
+        2620,
+        user_id=owner_id,
+        journal=journal,
+    )
+
+    return database.get_trades(owner_id)[0]["id"]
+
+
+def edit_journal_trade(trade_id, owner_id, **kwargs):
+
+    return database.update_trade(
+        trade_id,
+        "XAUUSD",
+        "buy",
+        2600,
+        2595,
+        2620,
+        2,
+        2625,
+        50,
+        4,
+        user_id=owner_id,
+        **kwargs,
+    )
+
+
+def test_journal_default_values(journal_accounts):
+
+    owner_id, _ = journal_accounts
+
+    trade_id = create_journal_trade(owner_id)
+
+    trade = database.get_trade_by_id(
+        trade_id, owner_id
+    )
+
+    assert trade["strategy"] is None
+    assert trade["timeframe"] is None
+    assert trade["trading_session"] is None
+    assert trade["plan_followed"] is None
+    assert trade["notes"] is None
+    assert json.loads(trade["setup_tags"]) == []
+
+
+def test_journal_metadata_persistence(journal_accounts):
+
+    owner_id, _ = journal_accounts
+
+    journal = {
+        "strategy": "Smart Money Concepts",
+        "timeframe": "M15",
+        "trading_session": "London",
+        "setup_tags": ["FVG", "MSS", "Liquidity Sweep"],
+        "plan_followed": "yes",
+        "notes": "Waited for confirmation.",
+    }
+
+    trade_id = create_journal_trade(
+        owner_id, journal
+    )
+
+    records = [
+        database.get_trade_by_id(trade_id, owner_id),
+        database.get_trades(owner_id)[0],
+        database.search_trades("XAUUSD", owner_id)[0],
+    ]
+
+    for trade in records:
+
+        for field, value in journal.items():
+
+            if field == "setup_tags":
+                assert json.loads(trade[field]) == value
+            else:
+                assert trade[field] == value
+
+    assert records[0]["profit_loss"] == pytest.approx(40)
+
+
+def test_journal_partial_updates(journal_accounts):
+
+    owner_id, _ = journal_accounts
+
+    trade_id = create_journal_trade(
+        owner_id,
+        {
+            "strategy": "Smart Money Concepts",
+            "timeframe": "M15",
+            "setup_tags": ["FVG"],
+            "notes": "Original notes.",
+        },
+    )
+
+    assert edit_journal_trade(
+        trade_id,
+        owner_id,
+    ) is True
+
+    assert edit_journal_trade(
+        trade_id,
+        owner_id,
+        journal={"timeframe": "M5"},
+    ) is True
+
+    trade = database.get_trade_by_id(
+        trade_id, owner_id
+    )
+
+    assert trade["strategy"] == "Smart Money Concepts"
+    assert trade["timeframe"] == "M5"
+    assert trade["notes"] == "Original notes."
+    assert json.loads(trade["setup_tags"]) == ["FVG"]
+
+    assert edit_journal_trade(
+        trade_id,
+        owner_id,
+        journal={
+            "notes": None,
+            "setup_tags": [],
+        },
+    ) is True
+
+    trade = database.get_trade_by_id(
+        trade_id, owner_id
+    )
+
+    assert trade["notes"] is None
+    assert json.loads(trade["setup_tags"]) == []
+    assert trade["strategy"] == "Smart Money Concepts"
+
+
+def test_journal_account_isolation(journal_accounts):
+
+    owner_id, other_user_id = journal_accounts
+
+    trade_id = create_journal_trade(
+        owner_id,
+        {"notes": "Private journal notes."},
+    )
+
+    assert database.get_trade_by_id(
+        trade_id, other_user_id
+    ) is None
+
+    assert database.get_trades(other_user_id) == []
+
+    assert database.search_trades(
+        "XAUUSD", other_user_id
+    ) == []
+
+    assert edit_journal_trade(
+        trade_id,
+        other_user_id,
+        journal={"notes": "Unauthorized change."},
+    ) is False
+
+    original = database.get_trade_by_id(
+        trade_id, owner_id
+    )
+
+    assert original["notes"] == "Private journal notes."
+
+
+def test_invalid_journal_update_is_atomic(journal_accounts):
+
+    owner_id, _ = journal_accounts
+
+    trade_id = create_journal_trade(
+        owner_id,
+        {"notes": "Original notes."},
+    )
+
+    with pytest.raises(ValueError):
+
+        edit_journal_trade(
+            trade_id,
+            owner_id,
+            journal={
+                "notes": "Changed notes.",
+                "plan_followed": "invalid",
+            },
+        )
+
+    trade = database.get_trade_by_id(
+        trade_id, owner_id
+    )
+
+    assert trade["notes"] == "Original notes."
+    assert trade["profit_loss"] == pytest.approx(40)

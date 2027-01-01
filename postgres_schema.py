@@ -55,6 +55,18 @@ SCHEMA_STATEMENTS = (
     )
     """,
 
+    # Enhanced trade journaling migration
+
+    """
+    ALTER TABLE trades
+        ADD COLUMN IF NOT EXISTS strategy TEXT,
+        ADD COLUMN IF NOT EXISTS timeframe TEXT,
+        ADD COLUMN IF NOT EXISTS trading_session TEXT,
+        ADD COLUMN IF NOT EXISTS setup_tags TEXT NOT NULL DEFAULT '[]',
+        ADD COLUMN IF NOT EXISTS plan_followed TEXT,
+        ADD COLUMN IF NOT EXISTS notes TEXT
+    """,
+
     # Trade ownership and analytics indexes
 
     """

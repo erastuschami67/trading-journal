@@ -69,7 +69,16 @@ export interface EquityCurve {
 
 // Trade interfaces
 
-export interface TradeInput {
+export interface TradeJournalDetails {
+  strategy: string | null;
+  timeframe: string | null;
+  trading_session: string | null;
+  setup_tags: string[];
+  plan_followed: "yes" | "no" | "partial" | null;
+  notes: string | null;
+}
+
+export interface TradeInput extends Partial<TradeJournalDetails> {
   symbol: string;
   direction: "buy" | "sell";
   entry: number;
@@ -79,7 +88,9 @@ export interface TradeInput {
   exit_price: number;
 }
 
-export interface Trade extends TradeInput {
+export interface Trade
+  extends Omit<TradeInput, keyof TradeJournalDetails>,
+    TradeJournalDetails {
   id: number;
   profit_loss: number;
   risk_reward: number;

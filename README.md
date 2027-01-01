@@ -1,8 +1,8 @@
 # Trading Journal
 
 ![CI](https://github.com/erastuschami67/trading-journal/actions/workflows/ci.yml/badge.svg)
-![Coverage](https://img.shields.io/badge/coverage-96.53%25-brightgreen)
-![Tests](https://img.shields.io/badge/tests-397%20passed-brightgreen)
+![Coverage](https://img.shields.io/badge/coverage-96.64%25-brightgreen)
+![Tests](https://img.shields.io/badge/tests-455%20passed-brightgreen)
 ![Python](https://img.shields.io/badge/Python-3.13-blue)
 ![FastAPI](https://img.shields.io/badge/API-FastAPI-009688)
 ![React](https://img.shields.io/badge/frontend-React-61DAFB)
@@ -40,6 +40,10 @@ interactive performance dashboards, advanced analytics,
 risk-based position sizing, and CSV trade history exports.
 
 ## Application Showcase
+
+The screenshots below represent the earlier application design.
+The enhanced journaling features have been verified locally
+and may not yet be available in the public deployment.
 
 The following screenshots demonstrate the application using
 fictional trading data and a dedicated demonstration account.
@@ -101,13 +105,25 @@ account-specific trading records.
 
 - Create, retrieve, update, and delete trades.
 - Record buy and sell positions.
-- Search trades by trading symbol.
-- Filter by direction and trading result.
+- Search trades by trading symbol or setup tag.
+- Filter by direction, result, strategy, timeframe, trading session, and plan adherence.
 - Track entry, exit, stop-loss, and take-profit prices.
 - Calculate profit and loss automatically.
 - Calculate risk-to-reward ratios.
 - Automatic trade timestamps.
 - Account-specific trading history.
+
+### Enhanced Trade Journaling
+
+- Trading strategy classification.
+- Trade timeframe and session recording.
+- Custom setup tags.
+- Trading plan adherence tracking.
+- Detailed trade notes.
+- Dedicated journal details viewer.
+- Editable journal metadata.
+- Backward-compatible SQLite and PostgreSQL migrations.
+- Account-specific journal data.
 
 ### Advanced Performance Analytics
 
@@ -148,7 +164,7 @@ multipliers are not currently calculated.
 - Export complete account-specific trade history.
 - Export filtered trading records.
 - Download CSV files directly from the frontend.
-- Preserve trade values and recorded timestamps.
+- Preserve trade values, timestamps, and journal metadata.
 - CSV endpoint integration.
 - Legacy command-line CSV export.
 
@@ -291,6 +307,9 @@ trading-journal/
 |   |-- test_main.py
 |   |-- test_position_size.py
 |   |-- test_sessions.py
+|   |-- test_journal_fields.py
+|   |-- test_trade_journal_schema.py
+|   |-- test_postgres_journal_schema.py
 |   |-- test_trade.py
 |   `-- test_trade_ownership.py
 |
@@ -1006,6 +1025,22 @@ Example response:
 }
 ```
 
+### Optional Journal Metadata
+
+Trade creation and update endpoints support the following fields:
+
+| Field | Type | Limit |
+|-------|------|-------|
+| strategy | String or null | 120 characters |
+| timeframe | String or null | 32 characters |
+| trading_session | String or null | 40 characters |
+| setup_tags | Array of strings | 20 tags, 40 characters each |
+| plan_followed | String or null | yes, no, partial |
+| notes | String or null | 4000 characters |
+
+Existing trades remain compatible with the enhanced journal.
+Omitted metadata fields are preserved during updates.
+
 ### Position Size Calculator
 
 ```http
@@ -1140,7 +1175,7 @@ Request validation includes:
 
 ## Automated Testing
 
-The project currently has 397 passing automated Python tests.
+The project currently has 455 passing automated Python tests.
 
 Test coverage areas include:
 
@@ -1167,6 +1202,10 @@ Test coverage areas include:
 - Cloud application routing and deployment configuration.
 - Streamed HTTP request body protection.
 - Concurrent password operation limits.
+- Journal metadata validation and persistence.
+- SQLite and PostgreSQL journal schema migrations.
+- Journal metadata account isolation.
+- CSV metadata export and formula safety.
 - Regression and edge-case scenarios.
 
 Run the complete test suite:
@@ -1203,12 +1242,12 @@ python -m pytest tests/test_claim_legacy_trades.py -v
 
 | Metric | Result |
 |--------|--------|
-| Total tests | 397 |
-| Passing tests | 397 |
+| Total tests | 455 |
+| Passing tests | 455 |
 | Failed tests | 0 |
 | Test pass rate | 100% |
 | Frontend production build | Passed |
-| Backend application coverage | 96.53% |
+| Backend application coverage | 96.64% |
 
 ### Test Coverage
 
@@ -1422,15 +1461,23 @@ credentials, session tokens, or private configuration.
 - [x] Live HTTPS and API verification.
 - [x] Database persistence across service restarts.
 
+- [x] Trade timeframe and session recording.
+- [x] Trading plan adherence tracking.
+- [x] Enhanced journal search and filtering.
+- [x] Journal metadata CSV export.
+
 ### Planned
 
 - [ ] Trading session analytics.
-- [ ] Trading strategy classification.
+- [x] Trading strategy classification.
 - [ ] Trading psychology journal.
-- [ ] Trade notes and tagging.
+- [x] Trade notes and tagging.
 - [ ] Trade screenshot attachments.
 - [ ] Trading calendar and date filters.
 - [ ] Broker and exchange integration.
+- [ ] Open and pending trade management.
+- [ ] Multiple trading accounts.
+- [ ] AI-powered trading performance insights.
 - [ ] Account settings and password recovery.
 - [ ] Additional production security review.
 - [ ] Automated deployment.
@@ -1446,7 +1493,7 @@ full-stack trading journal with persistent storage,
 trade management, interactive performance visualization,
 advanced analytics, risk calculations, and CSV exports.
 
-The latest local verification includes 397 passing
+The latest local verification includes 455 passing
 automated Python tests, a successful frontend
 production build, and a functional Docker Compose
 environment with verified database persistence. The combined Render deployment image has also passed local smoke testing.

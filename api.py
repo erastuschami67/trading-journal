@@ -1,3 +1,4 @@
+import json
 import math
 
 from contextlib import asynccontextmanager
@@ -22,6 +23,7 @@ from pydantic import (
     BaseModel,
     ConfigDict,
     Field,
+    StringConstraints,
     field_validator,
     model_validator,
 )
@@ -63,7 +65,7 @@ from auth_events import log_auth_event
 
 from production_config import validate_runtime_configuration
 
-from trade import Trade
+from trade import JOURNAL_FIELDS, Trade
 
 
 # Main API router
@@ -100,6 +102,82 @@ class TradeCreate(BaseModel):
     quantity: float = Field(gt=0, allow_inf_nan=False)
 
     exit_price: float = Field(gt=0, allow_inf_nan=False)
+
+    strategy: str | None = Field(
+        default=None, max_length=120, strict=True
+    )
+
+    timeframe: str | None = Field(
+        default=None, max_length=32, strict=True
+    )
+
+    trading_session: str | None = Field(
+        default=None, max_length=40, strict=True
+    )
+
+    setup_tags: list[
+        Annotated[
+            str,
+            StringConstraints(
+                strip_whitespace=True,
+                min_length=1,
+                max_length=40,
+                strict=True,
+            ),
+        ]
+    ] = Field(default_factory=list, max_length=20)
+
+    plan_followed: Literal["yes", "no", "partial"] | None = None
+
+    notes: str | None = Field(
+        default=None, max_length=4000, strict=True
+    )
+
+    @field_validator(
+        "strategy", "timeframe", "trading_session", "notes",
+        mode="before",
+    )
+    @classmethod
+    def normalize_journal_text(cls, value):
+
+        if isinstance(value, str):
+            value = value.strip()
+            cls.validate_journal_text(value)
+            return value or None
+
+        return value
+
+    @staticmethod
+    def validate_journal_text(value):
+
+        if "\x00" in value:
+            raise ValueError(
+                "Journal text contains invalid characters."
+            )
+
+        try:
+            value.encode("utf-8")
+
+        except UnicodeEncodeError:
+            raise ValueError(
+                "Journal text contains invalid Unicode."
+            ) from None
+
+    @field_validator("setup_tags")
+    @classmethod
+    def validate_setup_tags(cls, values):
+
+        for value in values:
+            cls.validate_journal_text(value)
+
+        return values
+
+    def journal_details(self):
+
+        return self.model_dump(
+            include=set(JOURNAL_FIELDS),
+            exclude_unset=True,
+        )
 
     @field_validator("symbol")
     @classmethod
@@ -218,6 +296,13 @@ def health_check() -> dict:
     }
 
 
+def serialize_trade(trade):
+
+    result = dict(trade)
+    result["setup_tags"] = json.loads(result["setup_tags"])
+    return result
+
+
 # Retrieve the authenticated user's trades
 
 @router.get("/trades")
@@ -230,7 +315,7 @@ def list_trades(
     )
 
     return [
-        dict(trade)
+        serialize_trade(trade)
         for trade in trades
     ]
 
@@ -260,6 +345,7 @@ def create_trade(
         trade,
         data.exit_price,
         user_id=user["id"],
+        journal=data.journal_details(),
     )
 
     return {
@@ -411,7 +497,7 @@ def retrieve_trade(
             detail="Trade not found.",
         )
 
-    return dict(trade)
+    return serialize_trade(trade)
 
 
 # Update an owned trade
@@ -447,6 +533,7 @@ def edit_trade(
         trade.profit_loss(data.exit_price),
         trade.risk_reward(),
         user_id=user["id"],
+        journal=data.journal_details(),
     )
 
     if not updated:

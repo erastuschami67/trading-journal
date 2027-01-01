@@ -1,10 +1,11 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
 
 import {
   Plus,
   Search,
   Pencil,
+  Eye,
   Trash2,
   X,
   RefreshCw,
@@ -39,9 +40,75 @@ type TradeForm = {
   take_profit: string;
   quantity: string;
   exit_price: string;
+  strategy: string;
+  timeframe: string;
+  trading_session: string;
+  setup_tags: string[];
+  plan_followed: "" | "yes" | "no" | "partial";
+  notes: string;
 };
 
 type ExportMode = "all" | "filtered";
+
+const JOURNAL_FILTER_FIELDS = [
+  { key: "strategy", label: "Strategy" },
+  { key: "timeframe", label: "Timeframe" },
+  { key: "trading_session", label: "Trading Session" },
+] as const;
+
+type JournalFilterField =
+  typeof JOURNAL_FILTER_FIELDS[number]["key"];
+
+type JournalFilters = Record<JournalFilterField, string>;
+
+const EMPTY_JOURNAL_FILTERS: JournalFilters = {
+  strategy: "",
+  timeframe: "",
+  trading_session: "",
+};
+
+function journalFilterKey(value: string | null | undefined): string {
+
+  const normalized = value?.trim().toLowerCase();
+
+  return normalized
+    ? `value:${normalized}`
+    : "unrecorded";
+}
+
+function getJournalFilterOptions(
+  trades: Trade[],
+  field: JournalFilterField,
+  selected: string,
+) {
+
+  const options = new Map<string, string>();
+
+  for (const trade of trades) {
+
+    const value = trade[field]?.trim();
+
+    if (value) {
+
+      const key = journalFilterKey(value);
+
+      if (!options.has(key)) {
+        options.set(key, value);
+      }
+    }
+  }
+
+  if (selected.startsWith("value:") && !options.has(selected)) {
+    options.set(selected, selected.slice(6));
+  }
+
+  return [...options.entries()].sort(
+    (a, b) => a[1].localeCompare(b[1], undefined, {
+      numeric: true,
+      sensitivity: "base",
+    })
+  );
+}
 
 const EMPTY_FORM: TradeForm = {
   symbol: "",
@@ -51,7 +118,34 @@ const EMPTY_FORM: TradeForm = {
   take_profit: "",
   quantity: "",
   exit_price: "",
+  strategy: "",
+  timeframe: "",
+  trading_session: "",
+  setup_tags: [],
+  plan_followed: "",
+  notes: "",
 };
+
+const JOURNAL_TEXT_FIELDS = [
+  {
+    key: "strategy",
+    label: "Strategy",
+    placeholder: "e.g. Smart Money Concepts",
+    maxLength: 120,
+  },
+  {
+    key: "timeframe",
+    label: "Timeframe",
+    placeholder: "e.g. M15",
+    maxLength: 32,
+  },
+  {
+    key: "trading_session",
+    label: "Trading Session",
+    placeholder: "e.g. London",
+    maxLength: 40,
+  },
+] as const;
 
 const NUMERIC_FIELDS = [
   { key: "entry", label: "Entry Price" },
@@ -102,6 +196,198 @@ function getErrorMessage(error: unknown): string {
     : "An unexpected error occurred.";
 }
 
+interface JournalDetailsDialogProps {
+  trade: Trade;
+  onClose: () => void;
+}
+
+function JournalDetailsDialog({
+  trade,
+  onClose,
+}: JournalDetailsDialogProps) {
+
+  const dialogRef = useRef<HTMLDialogElement>(null);
+
+  useEffect(() => {
+    const dialog = dialogRef.current;
+
+    if (dialog && !dialog.open) {
+      dialog.showModal();
+    }
+  }, []);
+
+  const adherence = trade.plan_followed;
+
+  const adherenceLabel =
+    adherence === "yes"
+      ? "Yes"
+      : adherence === "no"
+        ? "No"
+        : adherence === "partial"
+          ? "Partially"
+          : "Not recorded";
+
+  const adherenceColor =
+    adherence === "yes"
+      ? "text-emerald-400"
+      : adherence === "no"
+        ? "text-red-400"
+        : adherence === "partial"
+          ? "text-amber-400"
+          : "text-slate-400";
+
+  const fields = [
+    {
+      label: "Strategy",
+      value: trade.strategy,
+    },
+    {
+      label: "Timeframe",
+      value: trade.timeframe,
+    },
+    {
+      label: "Trading Session",
+      value: trade.trading_session,
+    },
+  ];
+
+  const tags = trade.setup_tags ?? [];
+
+  return (
+
+    <dialog
+      ref={dialogRef}
+      onClose={onClose}
+      aria-labelledby="journal-details-title"
+      className="fixed inset-0 m-auto max-h-[90vh] w-[92vw] max-w-2xl overflow-y-auto rounded-2xl border border-slate-700 bg-slate-900 p-6 text-slate-100 shadow-2xl backdrop:bg-black/70 backdrop:backdrop-blur-sm"
+    >
+
+      <header className="mb-6 flex items-start justify-between gap-4">
+
+        <div>
+
+          <h2
+            id="journal-details-title"
+            className="text-2xl font-bold"
+          >
+            {trade.symbol} - Journal Details
+          </h2>
+
+          <p className="mt-2 text-sm text-slate-400">
+            {trade.direction.toUpperCase()} / {getResult(trade.profit_loss)}
+          </p>
+
+        </div>
+
+        <button
+          type="button"
+          autoFocus
+          aria-label="Close journal details"
+          onClick={() => dialogRef.current?.close()}
+          className="rounded-lg p-2 text-slate-400 hover:bg-slate-800 hover:text-white"
+        >
+          <X size={22} />
+        </button>
+
+      </header>
+
+      <dl className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+
+        {fields.map((field) => (
+
+          <div
+            key={field.label}
+            className="min-w-0 rounded-xl border border-slate-800 bg-slate-950 p-4"
+          >
+
+            <dt className="text-sm text-slate-400">
+              {field.label}
+            </dt>
+
+            <dd className="mt-2 break-words font-medium">
+              {field.value || "Not recorded"}
+            </dd>
+
+          </div>
+
+        ))}
+
+        <div className="rounded-xl border border-slate-800 bg-slate-950 p-4">
+
+          <dt className="text-sm text-slate-400">
+            Plan Followed
+          </dt>
+
+          <dd className={`mt-2 font-semibold ${adherenceColor}`}>
+            {adherenceLabel}
+          </dd>
+
+        </div>
+
+      </dl>
+
+      <section className="mt-6">
+
+        <h3 className="font-semibold">
+          Setup Tags
+        </h3>
+
+        <div className="mt-3 flex flex-wrap gap-2">
+
+          {tags.length > 0 ? (
+
+            tags.map((tag, index) => (
+
+              <span
+                key={`${index}-${tag}`}
+                className="max-w-full break-words rounded-md border border-emerald-500/20 bg-emerald-500/10 px-3 py-1.5 text-sm text-emerald-400"
+              >
+                {tag}
+              </span>
+
+            ))
+
+          ) : (
+
+            <p className="text-sm text-slate-500">
+              No setup tags recorded.
+            </p>
+
+          )}
+
+        </div>
+
+      </section>
+
+      <section className="mt-6">
+
+        <h3 className="font-semibold">
+          Trade Notes
+        </h3>
+
+        <div className="mt-3 whitespace-pre-wrap rounded-xl border border-slate-800 bg-slate-950 p-4 text-sm leading-relaxed text-slate-300 [overflow-wrap:anywhere]">
+          {trade.notes || "No notes recorded."}
+        </div>
+
+      </section>
+
+      <div className="mt-6 flex justify-end border-t border-slate-800 pt-5">
+
+        <button
+          type="button"
+          onClick={() => dialogRef.current?.close()}
+          className="rounded-lg border border-slate-700 px-5 py-2.5 font-medium text-slate-300 hover:bg-slate-800"
+        >
+          Close
+        </button>
+
+      </div>
+
+    </dialog>
+
+  );
+}
+
 export default function TradeJournal({
   onTradesChanged,
 }: TradeJournalProps) {
@@ -135,12 +421,37 @@ export default function TradeJournal({
   const [resultFilter, setResultFilter] =
     useState("all");
 
+  const [journalFilters, setJournalFilters] =
+    useState<JournalFilters>(EMPTY_JOURNAL_FILTERS);
+
+  const [planFilter, setPlanFilter] =
+    useState("all");
+
+  function clearFilters() {
+
+    setSearch("");
+    setDirectionFilter("all");
+    setResultFilter("all");
+    setJournalFilters(EMPTY_JOURNAL_FILTERS);
+    setPlanFilter("all");
+  }
+
+  const hasActiveFilters =
+    search.trim() !== "" ||
+    directionFilter !== "all" ||
+    resultFilter !== "all" ||
+    planFilter !== "all" ||
+    Object.values(journalFilters).some(Boolean);
+
   // Trade form state
 
   const [showForm, setShowForm] =
     useState(false);
 
   const [editingId, setEditingId] =
+    useState<number | null>(null);
+
+  const [detailsId, setDetailsId] =
     useState<number | null>(null);
 
   const [deleteTarget, setDeleteTarget] =
@@ -216,9 +527,14 @@ export default function TradeJournal({
   // Search and filter trade records
 
   const filteredTrades = trades.filter((trade) => {
-    const matchesSearch = trade.symbol
-      .toUpperCase()
-      .includes(search.trim().toUpperCase());
+    const searchTerm = search.trim().toUpperCase();
+
+    const matchesSearch = [
+      trade.symbol,
+      ...(trade.setup_tags ?? []),
+    ].some((value) =>
+      value.toUpperCase().includes(searchTerm)
+    );
 
     const matchesDirection =
       directionFilter === "all" ||
@@ -228,10 +544,22 @@ export default function TradeJournal({
       resultFilter === "all" ||
       getResult(trade.profit_loss) === resultFilter;
 
+    const matchesJournalFields =
+      JOURNAL_FILTER_FIELDS.every(({ key }) =>
+        !journalFilters[key] ||
+        journalFilterKey(trade[key]) === journalFilters[key]
+      );
+
+    const matchesPlan =
+      planFilter === "all" ||
+      (trade.plan_followed ?? "not-recorded") === planFilter;
+
     return (
       matchesSearch &&
       matchesDirection &&
-      matchesResult
+      matchesResult &&
+      matchesJournalFields &&
+      matchesPlan
     );
   });
 
@@ -316,6 +644,12 @@ export default function TradeJournal({
       take_profit: String(trade.take_profit),
       quantity: String(trade.quantity),
       exit_price: String(trade.exit_price),
+      strategy: trade.strategy ?? "",
+      timeframe: trade.timeframe ?? "",
+      trading_session: trade.trading_session ?? "",
+      setup_tags: [...(trade.setup_tags ?? [])],
+      plan_followed: trade.plan_followed ?? "",
+      notes: trade.notes ?? "",
     });
 
     setFormError("");
@@ -333,7 +667,7 @@ export default function TradeJournal({
   }
 
   function updateField(
-    field: keyof TradeForm,
+    field: Exclude<keyof TradeForm, "setup_tags">,
     value: string
   ) {
     setForm((previous) => ({
@@ -354,6 +688,12 @@ export default function TradeJournal({
       take_profit: Number(form.take_profit),
       quantity: Number(form.quantity),
       exit_price: Number(form.exit_price),
+      strategy: form.strategy.trim() || null,
+      timeframe: form.timeframe.trim() || null,
+      trading_session: form.trading_session.trim() || null,
+      setup_tags: form.setup_tags.map((tag) => tag.trim()).filter(Boolean),
+      plan_followed: form.plan_followed || null,
+      notes: form.notes.trim() || null,
     };
 
     if (!payload.symbol) {
@@ -512,6 +852,10 @@ export default function TradeJournal({
       ? reward / risk
       : 0;
 
+  const detailsTrade = trades.find(
+    (trade) => trade.id === detailsId
+  );
+
   const metrics = [
     {
       label: "Total Trades",
@@ -655,8 +999,8 @@ export default function TradeJournal({
 
             <input
               type="text"
-              aria-label="Search trades by symbol"
-              placeholder="Search symbol..."
+              aria-label="Search trades by symbol or setup tag"
+              placeholder="Search symbol or setup tag..."
               value={search}
               onChange={(event) =>
                 setSearch(event.target.value)
@@ -717,6 +1061,107 @@ export default function TradeJournal({
               className={loading ? "animate-spin" : ""}
             />
           </button>
+
+        </div>
+
+        <div className="mt-4 border-t border-slate-800 pt-4">
+
+          <div className="mb-3 flex items-center justify-between gap-3">
+
+            <h3 className="text-sm font-medium text-slate-300">
+              Journal Filters
+            </h3>
+
+            <button
+              type="button"
+              disabled={!hasActiveFilters}
+              onClick={clearFilters}
+              className="text-sm text-emerald-400 hover:text-emerald-300 disabled:opacity-40"
+            >
+              Clear filters
+            </button>
+
+          </div>
+
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
+
+            {JOURNAL_FILTER_FIELDS.map((field) => (
+
+              <label
+                key={field.key}
+                className="min-w-0 space-y-2"
+              >
+
+                <span className="text-xs text-slate-400">
+                  {field.label}
+                </span>
+
+                <select
+                  aria-label={`Filter by ${field.label}`}
+                  value={journalFilters[field.key]}
+                  onChange={(event) => {
+
+                    const value = event.target.value;
+
+                    setJournalFilters((previous) => ({
+                      ...previous,
+                      [field.key]: value,
+                    }));
+
+                  }}
+                  className={inputClass}
+                >
+
+                  <option value="">All</option>
+
+                  <option value="unrecorded">
+                    Not recorded
+                  </option>
+
+                  {getJournalFilterOptions(
+                    trades,
+                    field.key,
+                    journalFilters[field.key],
+                  ).map(([value, label]) => (
+
+                    <option key={value} value={value}>
+                      {label}
+                    </option>
+
+                  ))}
+
+                </select>
+
+              </label>
+
+            ))}
+
+            <label className="min-w-0 space-y-2">
+
+              <span className="text-xs text-slate-400">
+                Plan Followed
+              </span>
+
+              <select
+                aria-label="Filter by plan adherence"
+                value={planFilter}
+                onChange={(event) =>
+                  setPlanFilter(event.target.value)
+                }
+                className={inputClass}
+              >
+
+                <option value="all">All</option>
+                <option value="yes">Yes</option>
+                <option value="partial">Partially</option>
+                <option value="no">No</option>
+                <option value="not-recorded">Not recorded</option>
+
+              </select>
+
+            </label>
+
+          </div>
 
         </div>
 
@@ -1024,6 +1469,17 @@ export default function TradeJournal({
 
                           <button
                             type="button"
+                            title="View journal details"
+                            aria-label={`View journal details for ${trade.symbol}`}
+                            disabled={saving || exporting !== null}
+                            onClick={() => setDetailsId(trade.id)}
+                            className="rounded-lg p-2 text-emerald-400 hover:bg-emerald-500/10 disabled:opacity-40"
+                          >
+                            <Eye size={17} />
+                          </button>
+
+                          <button
+                            type="button"
                             title="Edit trade"
                             aria-label={`Edit ${trade.symbol}`}
                             disabled={
@@ -1070,6 +1526,18 @@ export default function TradeJournal({
         )}
 
       </div>
+
+      {/* Read-only journal details */}
+
+      {detailsTrade && (
+
+        <JournalDetailsDialog
+          key={detailsTrade.id}
+          trade={detailsTrade}
+          onClose={() => setDetailsId(null)}
+        />
+
+      )}
 
       {/* Add / Edit Trade modal */}
 
@@ -1227,6 +1695,172 @@ export default function TradeJournal({
                   </div>
 
                 </div>
+
+                <section className="space-y-4 border-t border-slate-800 pt-5">
+
+                  <div>
+                    <h3 className="text-lg font-semibold">
+                      Journal Details
+                    </h3>
+
+                    <p className="mt-1 text-sm text-slate-400">
+                      Optional context about your setup and execution.
+                    </p>
+                  </div>
+
+                  <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+
+                    {JOURNAL_TEXT_FIELDS.map((field) => (
+
+                      <label key={field.key} className="space-y-2">
+
+                        <span className="text-sm text-slate-300">
+                          {field.label}
+                        </span>
+
+                        <input
+                          type="text"
+                          maxLength={field.maxLength}
+                          placeholder={field.placeholder}
+                          value={form[field.key]}
+                          onChange={(event) =>
+                            updateField(field.key, event.target.value)
+                          }
+                          className={inputClass}
+                        />
+
+                      </label>
+
+                    ))}
+
+                    <label className="space-y-2">
+
+                      <span className="text-sm text-slate-300">
+                        Plan Followed
+                      </span>
+
+                      <select
+                        value={form.plan_followed}
+                        onChange={(event) =>
+                          updateField("plan_followed", event.target.value)
+                        }
+                        className={inputClass}
+                      >
+                        <option value="">Not recorded</option>
+                        <option value="yes">Yes</option>
+                        <option value="partial">Partially</option>
+                        <option value="no">No</option>
+                      </select>
+
+                    </label>
+
+                  </div>
+
+                  <div className="space-y-2">
+
+                    <div className="flex items-center justify-between gap-2">
+
+                      <p className="text-sm text-slate-300">
+                        Setup Tags
+                      </p>
+
+                      <span className="text-xs text-slate-400">
+                        {form.setup_tags.length}/20
+                      </span>
+
+                    </div>
+
+                    <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+
+                      {form.setup_tags.map((tag, index) => (
+
+                        <div key={index} className="flex items-center gap-2">
+
+                          <input
+                            aria-label={`Setup tag ${index + 1}`}
+                            type="text"
+                            maxLength={40}
+                            placeholder="e.g. FVG or MSS"
+                            value={tag}
+                            onChange={(event) => {
+
+                              const value = event.target.value;
+
+                              setForm((previous) => ({
+                                ...previous,
+
+                                setup_tags: previous.setup_tags.map((item, i) =>
+                                  i === index ? value : item
+                                ),
+                              }));
+
+                            }}
+                            className={inputClass}
+                          />
+
+                          <button
+                            type="button"
+                            aria-label={`Remove setup tag ${index + 1}`}
+                            onClick={() => setForm((previous) => ({
+                              ...previous,
+
+                              setup_tags: previous.setup_tags.filter((_, i) =>
+                                i !== index
+                              ),
+                            }))}
+                            className="rounded-lg p-2 text-slate-400 hover:bg-slate-800 hover:text-red-400"
+                          >
+                            <X size={18} />
+                          </button>
+
+                        </div>
+
+                      ))}
+
+                    </div>
+
+                    <button
+                      type="button"
+                      disabled={form.setup_tags.length >= 20}
+                      onClick={() => setForm((previous) => ({
+                        ...previous,
+                        setup_tags: [...previous.setup_tags, ""],
+                      }))}
+                      className="inline-flex items-center gap-2 rounded-lg border border-slate-700 px-3 py-2 text-sm text-emerald-400 hover:bg-emerald-500/10 disabled:opacity-40"
+                    >
+
+                      <Plus size={16} />
+
+                      Add Tag
+
+                    </button>
+
+                  </div>
+
+                  <label className="block space-y-2">
+
+                    <span className="text-sm text-slate-300">
+                      Trade Notes
+                    </span>
+
+                    <textarea
+                      rows={4}
+                      maxLength={4000}
+                      placeholder="What did you observe? What went well? What could improve?"
+                      value={form.notes}
+                      onChange={(event) =>
+                        updateField("notes", event.target.value)
+                      }
+                      className={inputClass + " resize-y"}
+                    />
+
+                    <span className="block text-right text-xs text-slate-500">
+                      {form.notes.length}/4000
+                    </span>
+
+                  </label>
+
+                </section>
 
                 <div className="flex justify-end gap-3 border-t border-slate-800 pt-5">
 
